@@ -56,6 +56,7 @@ from . import aggregate as _aggregate
 from .consistency_review import (
     review_event_duplicates, EXCLUSION_CLAUSE_D,
     downgrade_self_negated, is_event_duplicate,
+    event_duplicate_span, event_duplicate_resolved,
 )
 from .reviewers import (
     ReviewContext, DimensionResult, ReviewerResult, ReviewerIssue,
@@ -123,6 +124,21 @@ _JUDGE_METHODS = {
     "rule": "_check_rule_consistency",
     "plot": "_run_plot_reviewer",
 }
+
+# P0-2（2026-12-01）：读者维度里属于「事实性冲突」的类型，命中仍按大改阻断；
+# 其余读者项（爽点闭环/代入感/章末钩子/节奏/同构场景…）是主观体验判断，
+# 只提示扣分、不阻断 passed——避免 score=100 却因一条主观项判不通过。
+_READER_FACTUAL_TYPES = frozenset({
+    "读者-人物一致性",
+    "读者-机制数字口径",
+})
+
+# P0-1（2026-12-01）：JSON 评委解析失败时的重试指令（精简输出，压制前置解释）。
+_JUDGE_RETRY_SUFFIX = (
+    "\n\n【重试探针】上一次输出无法解析为 JSON。本次只输出一个 JSON 对象："
+    "不要任何解释、不要 Markdown 代码块、不要前后缀文字；条目不超过 4 条，"
+    "每条 detail 不超过 60 字。"
+)
 
 _NETWORK_ERROR_TYPES = frozenset({
     "APIConnectionError", "APITimeoutError", "ConnectError", "ConnectTimeout",
@@ -751,7 +767,9 @@ class QualityChecker:
                 _low = {
                     "type": "读者-追更欲过低",
                     "detail": f"追更欲评分 {hook_score}/5，低于 3 分阈值",
-                    "level": "大改" if hook_score <= 1 else "中改",
+                    # P0-2：追更欲是主观体验判断，只扣分不阻断 passed
+                    "level": "中改",
+                    "non_blocking": True,
                     "source": "llm:reader",
                     "dimension": "reader",
                 }
@@ -1290,6 +1308,8 @@ class QualityChecker:
 
     def _finalize_issues(self, issues: list[dict], score: int) -> tuple[bool, list[dict], int]:
         """去重 + 排序（大改在前）+ 诊断回喂，返回 (passed, uniq, score)。"""
+        # P0-2：主观读者项在判 passed 前先降为中改（只留事实类冲突阻断）
+        issues = self._demote_subjective_reader_big(issues)
         # 去重 + 排序（大改在前）
         seen, uniq = set(), []
         for it in issues:
@@ -1793,6 +1813,49 @@ class QualityChecker:
             return []
 
     # ---------- LLM 校验（读者视角 + 人物一致性） ----------
+    def _chat_json(self, system: str, user: str, *, temperature: float,
+                   max_tokens: int) -> dict:
+        """JSON 评委调用（P0-1）：解析失败重试一次，仍失败返回 {} 由调用方判失败。
+
+        输出被 max_tokens 截断时 LLM 客户端只 warning 不抛错，原文到 parse_json_obj
+        就成了空 dict；旧实现把一次空 dict 直接记为评委失败，实测 11 章里 8 章读者
+        评委降级。这里对「有输出但解析不出来」（截断/夹带解释）重试一次精简输出；
+        「模型什么都没返回」不重试（重试也是空，白花一次调用）。
+        返回值是否满足各评委的字段契约，由调用方自己判定（不在本函数里做校验，
+        避免结构不符也触发重试、放大调用次数）。
+        """
+        def _once(u: str, temp: float, budget: int) -> tuple[dict, bool]:
+            raw = self.llm.chat(system, u, temperature=temp, max_tokens=budget)
+            has_output = bool(str(raw or "").strip())
+            return (parse_json_obj(raw) or {}), has_output
+
+        data, has_output = _once(user, temperature, max_tokens)
+        if data:
+            return data
+        if not has_output:
+            return {}
+        retry_budget = max(int(max_tokens * 1.6), max_tokens + 400)
+        logger.warning("[quality] JSON 评委输出不可解析，已按精简指令重试一次")
+        retry_data, _ = _once(user + _JUDGE_RETRY_SUFFIX, 0.0, retry_budget)
+        return retry_data
+
+    @staticmethod
+    def _demote_subjective_reader_big(issues: list[dict]) -> list[dict]:
+        """P0-2：读者维度里的主观大改降为中改，不阻断 passed（只扣分/展示）。"""
+        for it in issues:
+            if it.get("level") != "大改":
+                continue
+            # 只放行「读者评委（LLM）」的主观判断：确定性规则（截断/复读/字数）
+            # 无论归到哪个维度都必须阻断，不能因维度归类被误降级。
+            if str(it.get("source") or "") != "llm:reader":
+                continue
+            if str(it.get("type") or "") in _READER_FACTUAL_TYPES:
+                continue
+            it["level"] = "中改"
+            it["non_blocking"] = True
+            it["level_note"] = "主观体验项，不计入 passed 阻断（只扣分/提示）"
+        return issues
+
     def _reader_llm_check(self, chapter_no: int, plan_title: str, plan_goal: str,
                           content: str) -> tuple[list[dict], int | None, str]:
         if self.guard is not None:
@@ -1815,8 +1878,10 @@ class QualityChecker:
                     + "\n额外校验：正文中的人物言行是否符合【人物卡】设定？有无性格/身份/称呼与人物卡冲突？"
                     "（冲突则加入 issues，type='人物一致性'）"
                 )
-            raw = self.llm.chat(system, user, temperature=0.3, max_tokens=1200)
-            data = parse_json_obj(raw)
+            # P0-1：条目与字数上限入 prompt，压制输出长度，降低 max_tokens 截断概率
+            user = (user + "\n输出要求：issues 最多 6 条；每条 detail 不超过 50 字、"
+                    "suggestion 不超过 30 字；只输出 JSON 对象，不要任何解释。")
+            data = self._chat_json(system, user, temperature=0.3, max_tokens=1800)
             # 空 dict = 模型输出不可解析（或未按契约返回）：必须识别为评委失败，
             # 否则「降级空结果」会被误当成「零问题通过」（R14 fail-closed 根因）。
             if not data:
@@ -1860,7 +1925,10 @@ class QualityChecker:
                 "特别注意⑤同一事件重复：同一人物面对同一冲突对象、实际做出同一件事（救/围/杀/逃/挡等行为动作）"
                 "且结果相同，即使换了地点或改了细节，也算'同一事件两版本'（如先写'主角冲下去救同伴引开追兵'"
                 "后又写一遍'坡地上同伴又被围、主角再次冲下去救'）——报 type=事件重复，"
-                "detail 必须引用两处【实际发生的行为原句】，写明共同的人物/冲突/结果。\n"
+                "detail 必须严格按此格式写：前一处：「原句一」后一处：「原句二」，"
+                "并在格式后补一句共同的人物/冲突/结果。「」内必须是两处【实际发生的行为原句】，"
+                "且能在正文里逐字定位（不少于 6 字），不得改写、不得只写概括——"
+                "定位不到原句就无法执行删除。\n"
                 "【事件重复排除条款·必须遵守】以下情况一律【不得】判为事件重复：\n"
                 "a) 同一冲突对象下，人物的'内心决定/犹豫/退缩念头'（如'决定绕走'、'想不救'、'打算撤退'）"
                 "与后续'实际行动'（如'冲出去救人'）属于'抉择→行动'的因果弧光，两者是先后承接关系、"
@@ -1874,8 +1942,11 @@ class QualityChecker:
                 f"第{chapter_no}章正文：\n{content[:_CONSISTENCY_CHARS]}\n\n"
                 "请输出上述 JSON。"
             )
-            raw = self.llm.chat(sys, user, temperature=0.2, max_tokens=800)
-            data = parse_json_obj(raw)
+            # P0-1：条目与字数上限入 prompt；解析失败/缺数组自动重试一次精简输出
+            user = (user + "\n输出要求：contradictions 最多 4 条；每条 detail 不超过 80 字、"
+                    "suggestion 不超过 40 字；只输出 JSON 对象，不要任何解释。")
+            data = self._chat_json(
+                sys, user, temperature=0.2, max_tokens=1500)
             # 契约要求返回 contradictions 数组；缺失=不可解析，视为评委失败
             if not isinstance(data.get("contradictions"), list):
                 raise ValueError("章内一致性评委返回缺少 contradictions 数组")
@@ -1935,9 +2006,46 @@ class QualityChecker:
                     logger.info("  [自校验] 第%d章事件重复已改写（%d→%d 字，%s）",
                                 chapter_no, len(content), len(fixed), res.get("reason", ""))
             else:
-                logger.warning("  [自校验] 第%d章事件重复未执行（%s），保留原文",
-                               chapter_no, res.get("reason", "") or "改写无变化")
+                # P1（2026-12-01）：LLM 定点改写没生效时，用引文确定性删除「后一版」整段。
+                # 双验收（动作次数下降 + 字数不塌陷）通过才采用，否则保留原文并留痕。
+                dropped, why = self._drop_duplicate_span(fixed, it)
+                if dropped != fixed:
+                    logger.info("  [自校验] 第%d章事件重复 LLM 改写未生效（%s），"
+                                "已确定性删除后一版段落（%d→%d 字）",
+                                chapter_no, res.get("reason", "") or "改写无变化",
+                                len(fixed), len(dropped))
+                    fixed = dropped
+                    done.append(it)
+                else:
+                    logger.warning("  [自校验] 第%d章事件重复未执行（%s / %s），保留原文",
+                                   chapter_no, res.get("reason", "") or "改写无变化", why)
         return fixed, done
+
+    def _drop_duplicate_span(self, content: str, issue: dict) -> tuple[str, str]:
+        """P1：确定性删除「后一版」所在段落；不满足安全边界则原样返回。
+
+        与「按此改」共用 event_duplicate_span 定位（取最后一次出现的动作所在段），
+        再走 event_duplicate_resolved 验收：现场叙述次数必须下降、字数不得 <60%。
+        删除段落超过全章 45% 视为定位错误，直接放弃。
+        """
+        try:
+            span = event_duplicate_span(content, issue)
+            if not span:
+                return content, "定位不到后一版段落"
+            start, end = span
+            seg = content[start:end]
+            if not seg.strip():
+                return content, "后一版段落为空"
+            if len(seg) > len(content) * 0.45:
+                return content, f"后一版段落过长（{len(seg)} 字 >45%）"
+            new = re.sub(r"\n{3,}", "\n\n", (content[:start] + content[end:])).strip()
+            ok, why = event_duplicate_resolved(content, new, issue)
+            if not ok:
+                return content, why
+            return new, "已确定性删除后一版段落"
+        except Exception as exc:  # 降级必留痕，不裸吞
+            logger.warning("[quality] 事件重复确定性删除失败：%s", exc)
+            return content, f"异常: {exc}"
 
     # ---------- 自动重写（1 次；REQ-token优化 P1-4：定点化，不整章重出） ----------
     def _rewrite_once(self, chapter_no: int, plan_title: str, plan_goal: str,

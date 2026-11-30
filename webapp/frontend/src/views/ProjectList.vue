@@ -201,7 +201,7 @@ const formatSample = [
 ].join('\n')
 
 const form = ref({
-  title: '', genre: '', total_words: 25000, chapter_words: 2500, premise: '',
+  title: '', genre: '', total_words: 30000, chapter_words: 3000, premise: '',
   background: '', hero: '', characters: [], plot_direction: '', forbidden: [],
   memory_window: 5,
   mode: 'auto',

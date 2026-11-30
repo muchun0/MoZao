@@ -361,7 +361,7 @@ def _estimated_price(agent: str, params: dict, store: ProjectStore, mode: str) -
         else:
             done = {c.no for c in store.list_chapters()}
             n = max(0, total - len(done))
-        target = int(getattr(cfg, "chapter_words", 2500) or 2500)
+        target = int(getattr(cfg, "chapter_words", 3000) or 3000)
         words = round(n * target * _estimate_factor(store, target))
     else:
         words = _EST_WORDS.get(agent, 2000)

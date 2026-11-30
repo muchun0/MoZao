@@ -41,7 +41,7 @@ from . import constants as C
 from .constants import (
     _MIN_WORDS_RATIO, _NGRAM, _DUP_RATIO, _MAX_RECENT,
     _SELF_NGRAM, _SELF_DUP_RATIO, _SALVAGE_MIN_LINE, _SALVAGE_MAX_LINE, _SALVAGE_SPREAD,
-    _TERMINAL,
+    _TERMINAL, _ELLIPSIS_TAIL, _PUNCT_ONLY_LINE,
     _REPEAT_MIN_LEN, _REPEAT_LONG_LEN, _REPEAT_HARD_COUNT, _DIALOG_ALLOWED, _PANEL_KEYWORDS,
     _PANEL_REPEAT_SPAN, _PANEL_SPAN_LABEL, _PANEL_EVENT_ANCHORS, _PANEL_EVENT_RECALL,
     _MAX_REWRITE, _SALVAGE_MIN_KEEP, _CONSISTENCY_CHARS,
@@ -1412,7 +1412,10 @@ class QualityChecker:
             s = ln.strip()
             # 面板数字行不作为「草稿分界标记」：同值复现属于"数字结算未推进"
             # （_panel_progress_issues 专检），不应误判为多稿拼接而拦腰截断
+            # 纯标点行（如 "..........."）是网文的分场景分隔符，不参与短行重复统计：
+            # 单章内出现 3 次以上会被误判成"多稿首尾拼接"（真人对照集 139 章即此）。
             if (min_line <= len(s) <= max_line
+                    and not _PUNCT_ONLY_LINE.match(s)
                     and not _is_panel_line(_norm_sentence(s))):
                 occ.setdefault(s, []).append(pos)
             pos += len(ln) + 1
@@ -1592,11 +1595,19 @@ class QualityChecker:
         return out
 
     def _ending_issues(self, content: str) -> list[dict]:
-        """结尾完整性（确定性）：正文未以句末标点收尾 → 疑似在句子中途被截断。"""
+        """结尾完整性（确定性）：正文未以句末标点/半角省略号收尾 → 疑似截断。
+
+        半角点串 `......` 是网文常规留白（真人爆款对照集 58% 章节如此收尾），
+        只按单字符 `_TERMINAL` 判定会把它们全部误判成大改，故末尾连续 ≥2 个点
+        一并视为完整收尾；单个 "." 仍不放行（避免 "3.5"/"Mr." 类误判）。
+        """
         if not content:
             return []
-        last = content.rstrip()[-1]
-        if last not in _TERMINAL:
+        text = content.rstrip()
+        if not text:
+            return []
+        last = text[-1]
+        if last not in _TERMINAL and not _ELLIPSIS_TAIL.search(text[-6:]):
             return [{
                 "type": "结构-正文未完整收尾（疑似截断）",
                 "detail": "本章正文未以句末标点结束，疑似在句子中途被截断；应补完结尾",

@@ -357,7 +357,7 @@ class NovelConfig:
     title: str = "未命名小说"
     genre: str = "玄幻"             # 题材，可自定义
     total_words: int = 100_000      # 单本目标总字数
-    chapter_words: int = 2500       # 单章目标字数
+    chapter_words: int = 3000       # 单章目标字数（对齐网文单章实际 3k 量级；旧默认 2500）
     style: str = ""                 # 文风要求（如「轻松诙谐」「冷峻写实」），留空由模型自由发挥
     premise: str = ""               # 核心创意/一句话简介，留空则仅按题材生成
     # ---- 用户自定义设定（扩展字段）----

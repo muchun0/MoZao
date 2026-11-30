@@ -230,7 +230,7 @@ def outline_review(store) -> dict:
             {"level": "error", "title": "大纲为空", "detail": "还没有章节规划，无法审阅",
              "anchor": ""}]}
     cfg = store.load_config()
-    per_ch = int(getattr(cfg, "chapter_words", 2500) or 2500)
+    per_ch = int(getattr(cfg, "chapter_words", 3000) or 3000)
     summary = [
         {"label": "章节", "value": f"{len(chapters)} 章"},
         {"label": "分卷", "value": f"{len(getattr(outline, 'volumes', []) or [])} 卷"},

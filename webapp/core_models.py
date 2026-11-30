@@ -28,7 +28,7 @@ class ProjectCreateReq(BaseModel):
     title: str = Field(..., min_length=1)
     genre: str = "玄幻"
     total_words: int = 100_000
-    chapter_words: int = 2500
+    chapter_words: int = 3000
     style: str = ""
     premise: str = ""
     background: str = ""

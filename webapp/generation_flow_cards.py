@@ -90,7 +90,7 @@ def build_card(store, st: dict, cfg) -> dict | None:
         elif key == "chapters" and status == "ready":
             outline = store.load_outline()
             total = len(outline.chapters) if outline else 0
-            words = int(getattr(cfg, "chapter_words", 2500) or 2500)
+            words = int(getattr(cfg, "chapter_words", 3000) or 3000)
             done = len(store.list_chapters())
             lines = [f"计划：全书 {total} 章，待写 {max(0, total - done)} 章",
                      f"目标字数：约 {total * words} 字",

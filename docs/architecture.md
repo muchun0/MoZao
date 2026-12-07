@@ -40,8 +40,9 @@
 | `pipeline/` | 生成流水线核心：多智能体编排 + 记忆系统 + 编辑质检 + 防重复 + 模板 | 见 2.2 |
 | `store/` | 项目落盘、状态机、断点续传、进度统计；`schemas.py` 的 `World` 含 `world_reveals`（世界观阶段揭示计划，跟随主角视角）；**P2** `ProjectStore` 新增场景落盘（`scenes.json` 分章场景清单+状态，供回看/编辑/复用）、`teardown_material.txt`（P0-3 拆书库回流素材）；**REQ-双锚** `teardown_style_anchor.txt`（题材文风锚，webapp 写/novel_gen 读）；`Chapter.user_edited`（用户编辑保存=人工修订标记，个人风格锚来源）；**REQ-借鉴webnovel A/B** `chapter_commit.json`（章节统一提交记录：pending/committed/incomplete + 失败项）+ `projection_log.jsonl`（投影一致性日志，JSONL 原子写）；**REQ-章节版本化（2026-10-16）** `chapter_versions.json` 版本索引（每章 versions/selected/history）+ `chapters/<no>/v<k>.json` 历史版本存档——`save_chapter` 追加版本语义（内容相同幂等不追加、不同则存档旧 HEAD 追加新版、每章上限 15 淘汰最旧且 HEAD 不淘汰；`quality` 质检结果写入版本 history、`promote=False` 候选版本只存档不顶 HEAD）、`load_chapter_version`/`list_versions`（透传 quality）/`select_version`（回退=复制回 HEAD，用户选择置 `user_managed`）/`_auto_select_best`（未用户管理时自动选 score 最高版）/`delete_version`（selected 不可删），`chapters/<no>.json` 继续作当前选中版本（HEAD），`load_chapter`/`list_chapters` 对外行为不变；**档2（2026-11-09）** `save_chapter(..., prev_chapters=None)` 把章节级依赖写入该版 `upstream.prev_chapters`（未显式传入时沿用本章当前选中版本的记录），同源同文件、不新建状态文件 | `project.py`（`ProjectStore`）、`schemas.py` |
 | `export/` | 多格式导出 + AI 封面 | `book_formats.py`（TXT/EPUB/DOCX）、`cover.py` |
+| `assets/` | **R41 创作资产包（R34 批次 0 预置占位包）**：`pack.py`（manifest 序列化/校验、zip 安全解包）与 `distill.py` 待 R41 落位；当前仅 `__init__.py`，无运行逻辑 | — |
 | `utils/` | 工具：章节切分、数据迁移、路径、纯文本算法（`text.py` 最长公共子串，§11.2 单一权威源） | `chapter_splitter.py`、`migrate.py`、`paths.py`、`text.py` |
-| `config.py` | 配置加载（YAML + 环境变量补 Key）；`AgentGuardConfig` 生产级加固配置（模块0）；**功能开关注册表 `FEATURE_FLAGS`**：开关默认值唯一事实来源，按 memory/writing/review/guard 模块分组，store 的 save/load_config 注册表驱动自动落盘；2026-10-28 词表换LLM 批次一 +4（`llm_semantic_beats`/`llm_semantic_beat_gate`/`llm_semantic_scene_events`/`llm_semantic_mechanism`，默认开） | — |
+| `config.py` | 配置加载（YAML + 环境变量补 Key）；`AgentGuardConfig` 生产级加固配置（模块0）；**功能开关注册表 `FEATURE_FLAGS`**：开关默认值唯一事实来源，按 memory/writing/review/guard 模块分组，store 的 save/load_config 注册表驱动自动落盘；2026-10-28 词表换LLM 批次一 +4（`llm_semantic_beats`/`llm_semantic_beat_gate`/`llm_semantic_scene_events`/`llm_semantic_mechanism`，默认开）；**R34 批次 0** 预注册 R35–R43 共 15 个新开关（默认全关） | — |
 | `safety.py` | 输入防护（模块3）：Prompt 注入检测/System 清洗/输出合规校验（纯函数） | — |
 
 > 注意：README 旧文中提到的 `novel_gen/cli.py`、`__main__.py` 已不存在；当前产品入口为 Web 端 `run_web.py`。
@@ -86,6 +87,7 @@
 | `trace.py` | 全链路快照（模块1）：TraceSink 接口 + TraceRecorder（trace_id/project/user/scene 上下文，step_order 自增） |
 | `guard.py` | 成本防护（模块2）：AgentGuard 循环次数/场景限次/累计 Token 阈值，超限抛 `AgentGuardError` 并留痕 |
 | `quality/` | **章节质检三层体系（REQ-质检三层重构，2026-10-29）**：L1 确定性闸门（零 LLM 纯函数：字数/重复/合规/章内同句复读/面板数字/机制账本/摘要一致性/结尾/节拍重演/AI 痕迹统计）→ L2 多维评委（`reviewers/`：reader 读者体验 / plot 情节结构 / consistency 逻辑一致性 / prose 文风自然度，独立调用、temperature 受控、严格 JSON、失败降级 `available=False` 不阻塞）→ L3 聚合器（`aggregate.py`：两层 issue 合并去重、证据归一化跨层合并、维度归类、级别→维度权重→expected_gain 排序、生成改稿建议清单与维度快照）。门面 `checker.py` 的 `QualityChecker` 负责 `check()`/`ensure_quality()` 编排、确定性抢救、best 版本择优、自动重写与落库；**D-1 行为零变化**：旧倒扣 `score` 与门禁口径（无大改即 passed）本期不变，`dimensions.*.score`/`recommendations`/`layers` 仅作附加信号不接管总分；开关 `reviewer_layered`（总开关，False 回退重构前旧编排紧急路径）、`plot_reviewer`（默认关，显式开启；高质量每章、普通模式按 `plot_reviewer_every` 降频）。**二期（2026-11-01 质检语义复核）**：`consistency_review.py` 事件重复候选确定性复核闸门（零新增 LLM、纯函数、fail-open）——LLM 产出的「自相矛盾-事件重复」候选先经三信号判定（对话打断段 / 动作递进新细节 / 前动作未闭环），三信号齐全且无重演反向冲突才识别为「中断后续写承接」剔除，证据不足/信号不全/定位失败一律保留；旧内联 `_consistency_llm_check` 与新 `ConsistencyReviewer` 共用同一闸门与 d 排除条款常量；主链路 issue 统一补 `source`/`dimension`/`rule_id` 标注进 L3 聚合。历史能力沿用：定点重写（`_locate_problem_spans` 定位 ±200 字、<60% 局部重写拼回、无定位回退整章）、`auto_revised` 落 review.json、P0-7 记忆入账与 `_memory_block`（踩坑 Top-N + 数字修复回灌 + good 账本）、合规 structured 校验与 `compliance_rejected`、diag_feedback 诊断回喂、跨章同质软提示、hook_score 追更欲、规则一致性 LLM judge、面板 `numeric_panel` 门控。评委提示词外置 `agents/prompts/review/{reader,plot,consistency,prose}.md`；阈值常量集中 `constants.py`，纯文本工具集中 `text_tools.py`。**遗留债务**：checker.py 内旧确定性方法与三类重写方法尚未物理剥离到 `deterministic/` 与 `rewrite_support.py`（见 decisions.md 2026-10-29 记录），本期保持行为零变化、后续专项拆分 |
+| `polish/` | **R36 分层润色（R34 批次 0 预置占位包）**：`tiers.py`/`rules.py`/`session.py` 待 R36 落位；当前仅 `__init__.py`，无运行逻辑 |
 | `compliance.py` | **合规红线纯函数**（REQ-门禁质检正向影响 P0-1/P0-2，2026-10-18）：`has_compliance`（type 含「合规-疑似违规内容」）/`compliance_categories`（rule_category 去重，旧格式 detail 反查大类兜底）/`compliance_education_block`（首次教育文本，指向内容不指向人）；零 LLM、失败降级空串；供 quality/stages 判定合规拒绝 |
 | `diagnosis.py` | **质检诊断回喂纯函数**（REQ-门禁质检正向影响 P0-3，2026-10-18）：`suggest_for`（确定性维度→fix_suggestion/expected_gain，精确表+前缀表+AI痕迹兜底，已带建议不覆盖）+ `build_issue_block`（带建议质检问题块，reask 非盲重写）；供 quality._rewrite_whole 复用 |
 | `book_memory.py` | **小说级记忆系统（P0-7，2026-10-10，docs/TECH-book-memory.md）**：`BookMemory` 五账本（设定 canon/事件 events/踩坑 pitfalls/经验 taste/好文风 goods）持久化 `book_memory.json`；质检出问题→`record_pitfall`（零 LLM、大改级、同章去重跨章累加）→`escalate` 同模式≥2次升级永久纪律（排除通用类）→`decay` 3章未复发降权；注入组装 `pitfall_block`（Top-N，重写/场景双措辞）+ `canon_block`（新名词规范/永久纪律/机制基线）+ `numeric_backfill`（方向违规→确定性修复指令）+ `record_event_consumed` 跨章事件消费 + `record_taste` 章节评分（最近 20 章）+ **good 账本（REQ-写作正向引导 5.6，2026-10-15）**：`record_good` 高分章（≥85 且无大改）段落自动入账 / `record_good_manual` 用户编辑保存（webapp 触发）免质检入账，按手法确定性分类（对话-潜台词/战斗-动作链/情绪-白描+点破/环境-物象白描/叙事-节奏），每类 ≤5 条、总量 ≤50、每条 ≤300 字；`good_block` 注入「本作写得好的片段（参考质感非内容来源）」供场景生成/重写双路径；开关 `book_memory=False` 全跳过（管线行为与 P0-5 一致）；供 stages（懒加载/5 处场景注入/回退整章）/quality（质检记录+重写注入）/webapp（编辑保存入账）复用 |
@@ -129,7 +131,7 @@
 | `logger.py` | 统一日志（`logs/app.log`，5MB 轮转 ×3） |
 | `admin_cli.py` | 站长命令行管理（users/balance/recharge/agent/...） |
 
-### 2.4 webapp/routers/（11 个路由模块）
+### 2.4 webapp/routers/（按域拆分的路由模块）
 
 | 模块 | 域 | 说明 |
 |---|---|---|
@@ -151,6 +153,8 @@
 | `projects_writing.py` | **R29 写作侧栏只读聚合（2026-11-18）** | `GET /api/projects/{id}/writing-context?ch=N`：当前章计划/出场人物/本章伏笔/五态计数；只做鉴权、项目权限与 `ch` 校验（非法 400 `BAD_CHAPTER`），业务在 `webapp/writing_context.py`，不写盘、不计费 |
 | `admin.py` | 站长后台 | 用户/代理/项目/退款/流水/日志/系统参数 + `GET /api/admin/quality-report` 质量报表（P2-4）+ **`GET/PUT /api/admin/config` 生成引擎开关管理（100 开关，key 白名单+类型/范围/select 枚举校验+审计）** |
 | `assistant.py` | 小墨AI | 项目内写作对话（REQ-小墨AI 一期）：会话创建/列表/详情（含消息分页）/发消息/删除 5 条；全部走 `_require_user` + `_check_project_access` + 会话归属校验；发消息同步返回回复与确定性卡片 |
+
+> **R34 批次 0 路由占位**：预置 `topics.py`（R35）、`projects_polish.py`（R36）、`projects_archive.py`（R37）、`outline_lint.py`（R38）、`projects_export.py`（R42）、`assets.py`（R41）六个空文件，仅在 `server.py` 登记导入、**不注册任何路由**；后续功能会话各自只改对应文件，避免反复修改 `server.py`。
 
 > 拆分史：原 `webapp/server.py` 2853 行单文件 → `core.py` + `routers/`（2026-09-20，拆后 openapi 路由集合 96=96 逐字节一致）。**新增业务路由时按域放入对应 routers 模块，禁止回写 core.py/server.py 堆逻辑**。**2026-10-28 再拆 core.py 1377 行** → 薄门面 core.py + 6 业务域子模块（core_runtime/models/auth/project/settle/generate），行为零变化验证：全量 pytest 1053 绿 + /api 路由 127=127 逐字节一致 + 门面 161 符号再导出面完整。
 
@@ -194,6 +198,9 @@
 | `sys_config` / `sys_config_log` | **后台开关管理（REQ-后台开关管理）**：全局生成引擎开关唯一运行时权威（106 项由 FEATURE_FLAGS seed 幂等同步，新增开关自动入表）；`sys_config_log` 记录每次修改的旧值/新值/operator |
 | `agent_trace` | Agent 全链路执行快照（LLM 调用明细/成本事件/质量校验；trace_id 串联单次任务，预留 user_id/scene/extra 支撑监控与用户分析）；P2-4 `quality_report` 据此聚合质检分布/重写率/弃书风险；小墨AI 调用以 `scene=assistant` 落表 |
 | `conversations` / `messages` | **小墨AI 会话（REQ-小墨AI 一期）**：`conversations`（project_id/user_id/title/mode/时间）与 `messages`（conversation_id/role/content/extra JSON：卡片、token、章节号、降级标记）；项目产物仍是评估事实来源，会话表只存对话 |
+| `topic_proposals` | **R35 选题草案（R34 批次 0 预置）**：建书前的方案卡生命周期（id `tp_` 前缀/user_id/seed_text/genre/audience/cards JSON/status）；选题发生时项目目录尚不存在，故入库 |
+| `asset_packs` | **R41 资产包元信息（R34 批次 0 预置）**：id `ap_` 前缀/user_id/name/asset_type/source_project_id/source_range/payload_path/schema_version；资产文件落数据根 `assets/{user_id}/{ap_id}/` |
+| `export_presets` | **R42 用户自定义导出预设（R34 批次 0 预置）**：id/user_id/project_id/name/rules_json/时间；内置预设仍在 `novel_gen/export/export_presets.json` |
 
 ## 4. 关键数据流
 

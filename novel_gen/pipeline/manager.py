@@ -109,7 +109,7 @@ class NovelPipeline:
         self._trace_step("调研开始")
         return self.researcher.run(silent=silent)
 
-    def run_outline(self, silent: bool = False) -> Outline:
+    def run_outline(self, silent: bool = False, outline_template: str = "") -> Outline:
         self._enter_scene("outline")
         existing = self.store.load_outline()
         if existing is not None:
@@ -126,7 +126,8 @@ class NovelPipeline:
             logger.info("阶段开始: 大纲 outline（架构师）")
             self._trace_step("大纲生成开始")
             research = self.run_research(silent=True)
-            res = self.architect.run_outline(research, silent=silent)
+            res = self.architect.run_outline(
+                research, silent=silent, outline_template=outline_template)
             logger.info("阶段完成: 大纲 outline（%s，%d 章）", res.title, len(res.chapters))
             self._trace_step("大纲生成完成", {"chapters": len(res.chapters)})
             return res

@@ -214,6 +214,7 @@
           </div>
           <OutlineEditor v-if="outlineReady || hadOutline" :key="outlineReloadKey" :pid="pid"
                          :target-chapters="genTotal" @saved="loadAll" @open-versions="openProductVersions('outline')" />
+          <OutlineGenrePanel :key="'genre-' + outlineReloadKey" :pid="pid" @refresh="loadAll" />
         </section>
 
         <!-- 创作图（门 1）：分章约束卡。Plan 层（可改）与账本（Canon，只增不改）分开 -->
@@ -351,6 +352,7 @@ import { LOCK_TERM } from '../utils/toolTerms'
 import { parseContent } from '../api/tools'
 import ToolsPanel from '../components/tools/ToolsPanel.vue'
 import OutlineEditor from '../components/outline/OutlineEditor.vue'
+import OutlineGenrePanel from '../components/outline/OutlineGenrePanel.vue'
 import WorldEditor from '../components/world/WorldEditor.vue'
 import AssistantPanel from '../components/assistant/AssistantPanel.vue'
 import AgentPanel from '../components/agent/AgentPanel.vue'

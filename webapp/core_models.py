@@ -152,6 +152,7 @@ class OutlineChapterReq(BaseModel):
     transition: str = ""
     tag: str = ""
     volume_no: int = 0  # 所属分卷编号（0=未分卷），前端拖拽/手动调整后随保存落盘
+    function: str = ""  # R38 章功能：铺垫/冲突/升级/反转/收束/过渡
 
 
 class OutlineVolumeReq(BaseModel):

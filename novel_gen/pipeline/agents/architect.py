@@ -62,7 +62,8 @@ class ArchitectAgent(BaseAgent):
             self.logger.exception("book_facts 注入块构造失败（降级为不注入，不阻塞生成）")
             return ""
 
-    def run_outline(self, research: ResearchReport | None, silent: bool = False) -> Outline:
+    def run_outline(self, research: ResearchReport | None, silent: bool = False,
+                    outline_template: str = "") -> Outline:
         outline = self.store.load_outline()
         if outline is not None and outline.chapters:
             # 骨架阶段：补齐关键节点/分卷节奏（幂等，只补缺失）
@@ -73,7 +74,8 @@ class ArchitectAgent(BaseAgent):
             return outline
         self.logger.info("大纲生成开始（架构师）")
         outline = self._outline_gen.run(
-            research, silent=silent, state_block=self._facts_block("architect"))
+            research, silent=silent, state_block=self._facts_block("architect"),
+            outline_template=outline_template)
         # 节奏与伏笔 Agent：推导关键节点时间线 + 分卷节奏梯次（只补缺失）
         outline, _ = self.pacing.plan_outline(outline)
         # P1-1 开篇 Agent：前三章强开篇设计（黄金三章决定生死）

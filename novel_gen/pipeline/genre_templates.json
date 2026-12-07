@@ -1,0 +1,98 @@
+{
+  "_meta": {
+    "version": 1,
+    "function_enum": ["铺垫", "冲突", "升级", "反转", "收束", "过渡"]
+  },
+  "templates": {
+    "novel_three_act": {
+      "label": "三幕式",
+      "applies_to": ["novel"],
+      "levels": ["volume", "chapter"],
+      "chapter_fields": ["title", "goal", "core_event", "function"],
+      "beats": [
+        {"vol": 1, "ratio": 0.25, "name": "建置", "function": "铺垫", "desc": "立住主角、世界与核心冲突，抛出主要悬念"},
+        {"vol": 2, "ratio": 0.5, "name": "对抗", "function": "冲突", "desc": "冲突持续升级，主角反复受挫并做出关键选择"},
+        {"vol": 3, "ratio": 0.25, "name": "收束", "function": "收束", "desc": "主线冲突总解决，回收核心伏笔，完成人物弧光"}
+      ],
+      "guidance": "按三幕比例分配分卷与章数；每章必须能回答「这章为什么存在」。"
+    },
+    "novel_qi_cheng_zhuan_he": {
+      "label": "起承转合",
+      "applies_to": ["novel"],
+      "levels": ["volume", "chapter"],
+      "chapter_fields": ["title", "goal", "core_event", "function"],
+      "beats": [
+        {"vol": 1, "ratio": 0.2, "name": "起", "function": "铺垫", "desc": "交代人物处境，建立读者关注点"},
+        {"vol": 2, "ratio": 0.3, "name": "承", "function": "升级", "desc": "承接主线，矛盾逐步加深，能力或关系升级"},
+        {"vol": 3, "ratio": 0.3, "name": "转", "function": "反转", "desc": "关键反转与代价，打破原有平衡"},
+        {"vol": 4, "ratio": 0.2, "name": "合", "function": "收束", "desc": "收束主线与伏笔，给出情绪落点"}
+      ],
+      "guidance": "起承转合比例固定，转的部分必须有真正的结构反转，而不是简单换地图。"
+    },
+    "novel_hero_journey": {
+      "label": "英雄之旅",
+      "applies_to": ["novel"],
+      "levels": ["volume", "chapter"],
+      "chapter_fields": ["title", "goal", "core_event", "function"],
+      "beats": [
+        {"vol": 1, "ratio": 0.15, "name": "平凡世界与冒险召唤", "function": "铺垫", "desc": "展示日常与缺口，召唤出现，主角犹豫"},
+        {"vol": 2, "ratio": 0.25, "name": "试炼与盟友", "function": "升级", "desc": "进入新世界，结识盟友，接受一连串试炼"},
+        {"vol": 3, "ratio": 0.2, "name": "深渊低谷", "function": "冲突", "desc": "遭遇最大挫败，旧有信念崩塌"},
+        {"vol": 4, "ratio": 0.2, "name": "蜕变与归来", "function": "反转", "desc": "完成内在转变，带着新力量回到主战场"},
+        {"vol": 5, "ratio": 0.2, "name": "终局与回归", "function": "收束", "desc": "终极对抗与回归，兑现全程伏笔"}
+      ],
+      "guidance": "各卷节拍按模板预先分配，作者可在分卷字段中微调，但不要删除低谷与蜕变。"
+    },
+    "nonfiction_pyramid": {
+      "label": "金字塔原理",
+      "applies_to": ["nonfiction"],
+      "levels": ["volume", "chapter"],
+      "chapter_fields": ["title", "goal", "core_event", "function"],
+      "beats": [
+        {"vol": 1, "ratio": 0.2, "name": "结论先行", "function": "铺垫", "desc": "开头给出核心结论与读者收益"},
+        {"vol": 2, "ratio": 0.3, "name": "核心论点", "function": "冲突", "desc": "拆出 3 个支撑论点，指出常见误区"},
+        {"vol": 3, "ratio": 0.3, "name": "分层论证", "function": "升级", "desc": "每个论点用案例、数据、方法逐层论证"},
+        {"vol": 4, "ratio": 0.2, "name": "总结与行动", "function": "收束", "desc": "回到结论，给出可执行清单"}
+      ],
+      "guidance": "先结论后论据，章节标题尽量是判断句；每章只服务一个论点。"
+    },
+    "nonfiction_golden_circle": {
+      "label": "黄金圈",
+      "applies_to": ["nonfiction"],
+      "levels": ["volume", "chapter"],
+      "chapter_fields": ["title", "goal", "core_event", "function"],
+      "beats": [
+        {"vol": 1, "ratio": 0.3, "name": "Why 为什么", "function": "铺垫", "desc": "讲清信念、动机与问题根源"},
+        {"vol": 2, "ratio": 0.4, "name": "How 怎么做", "function": "升级", "desc": "给出方法、路径与关键动作"},
+        {"vol": 3, "ratio": 0.3, "name": "What 是什么", "function": "收束", "desc": "落到具体产品、结果与行动号召"}
+      ],
+      "guidance": "由内向外组织内容，先讲为什么再做是什么，避免开篇堆结论。"
+    },
+    "copy_aida": {
+      "label": "AIDA 带货文案",
+      "applies_to": ["copywriting"],
+      "levels": ["volume", "chapter"],
+      "chapter_fields": ["title", "goal", "core_event", "function"],
+      "beats": [
+        {"vol": 1, "ratio": 0.2, "name": "Attention 注意", "function": "铺垫", "desc": "用痛点、场景或反差抓住注意力"},
+        {"vol": 2, "ratio": 0.25, "name": "Interest 兴趣", "function": "冲突", "desc": "放大问题，给出解决方向，建立信任"},
+        {"vol": 3, "ratio": 0.3, "name": "Desire 欲望", "function": "升级", "desc": "展示产品价值、证据与使用前后对比"},
+        {"vol": 4, "ratio": 0.25, "name": "Action 行动", "function": "收束", "desc": "消除顾虑，给出明确行动指令"}
+      ],
+      "guidance": "每章对应一个购买心理阶段，不要提前堆参数；行动指令必须具体。"
+    },
+    "general_four_step": {
+      "label": "通用四步法",
+      "applies_to": ["general"],
+      "levels": ["volume", "chapter"],
+      "chapter_fields": ["title", "goal", "core_event", "function"],
+      "beats": [
+        {"vol": 1, "ratio": 0.1, "name": "标题", "function": "铺垫", "desc": "确定全篇主题与读者承诺"},
+        {"vol": 2, "ratio": 0.2, "name": "摘要", "function": "铺垫", "desc": "用一段话说清核心观点与结构"},
+        {"vol": 3, "ratio": 0.5, "name": "大纲与正文", "function": "升级", "desc": "按层级展开主体内容，逐段推进"},
+        {"vol": 4, "ratio": 0.2, "name": "全文收束", "function": "收束", "desc": "总结、升华与行动建议"}
+      ],
+      "guidance": "适合不确定体裁时兜底；仍保持卷—章两级结构与章功能字段。"
+    }
+  }
+}

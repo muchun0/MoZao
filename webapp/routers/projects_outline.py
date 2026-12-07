@@ -52,6 +52,7 @@ def save_outline(project_id: str, req: OutlineSaveReq, user: dict = Depends(_req
             transition=(c.transition or "").strip(),
             tag=(c.tag or "").strip(),
             volume_no=int(getattr(c, "volume_no", 0) or 0),
+            function=(getattr(c, "function", "") or "").strip(),
         ))
     unique_chapter_titles(chapters)  # 章节名全书唯一（重名自动加后缀）
 

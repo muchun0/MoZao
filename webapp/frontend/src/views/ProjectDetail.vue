@@ -75,7 +75,8 @@
     <!-- 主体：左侧栏导航 + 工作区 -->
     <div class="pd-body">
       <ProjectSideNav v-model="tab" :chapter-count="chapters.length" :author-archive="authorArchive"
-                      :asset-pack="assetPack" @update:model-value="navTouched = true" />
+                      :asset-pack="assetPack" :export-preset="exportPreset" :export-review="exportReview"
+                      @update:model-value="navTouched = true" />
 
       <main class="pd-main">
         <!-- 章节 -->
@@ -278,6 +279,10 @@
         <section v-if="visited.assets" v-show="tab === 'assets'">
           <AssetPanel :pid="pid" />
         </section>
+        <!-- R42 发布导出与复盘：版式预设 / 导出前检查 / 发布包 / CSV 复盘（开关控制入口） -->
+        <section v-if="visited.export && (exportPreset || exportReview)" v-show="tab === 'export'">
+          <ExportPanel :pid="pid" :preset-enabled="exportPreset" :review-enabled="exportReview" />
+        </section>
       </main>
     </div>
 
@@ -366,6 +371,7 @@ import PlanGraphPanel from '../components/project/PlanGraphPanel.vue'
 import ConsistencyPanel from '../components/consistency/ConsistencyPanel.vue'
 import ArchivePanel from '../components/archive/ArchivePanel.vue'
 import AssetPanel from '../components/asset/AssetPanel.vue'
+import ExportPanel from '../components/export/ExportPanel.vue'
 import FactsTimelinePanel from '../components/facts/FactsTimelinePanel.vue'
 import StateGraphPanel from '../components/facts/StateGraphPanel.vue'
 import VersionDialog from '../components/VersionDialog.vue'
@@ -524,6 +530,9 @@ const tab = ref('chapters')
 const authorArchive = computed(() => !!project.value?.features?.author_archive)
 // R41：创作资产入口随全局 asset_pack 开关显示
 const assetPack = computed(() => !!project.value?.features?.asset_pack)
+// R42：发布导出/复盘入口随项目开关显示（关闭时入口消失、接口 404）
+const exportPreset = computed(() => !!project.value?.features?.export_preset)
+const exportReview = computed(() => !!project.value?.features?.export_review)
 // 用户是否手动切换过侧栏导航；未手动切换时，loadAll 按数据状态引导默认页（无大纲→大纲页）
 const navTouched = ref(false)
 // 面板懒挂载：首次切到才挂载（保留各面板 onMounted 语义），之后 v-show 保持状态

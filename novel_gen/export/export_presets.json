@@ -1,0 +1,25 @@
+{
+  "default": "fanqie",
+  "presets": [
+    {
+      "id": "fanqie",
+      "name": "番茄小说",
+      "builtin": true,
+      "chapter_title_pattern": "第{no}章 {title}",
+      "volume_page": false,
+      "author_note": true,
+      "indent": 2,
+      "blank_line": 1
+    },
+    {
+      "id": "qidian",
+      "name": "起点中文网",
+      "builtin": true,
+      "chapter_title_pattern": "第{no}章 {title}",
+      "volume_page": true,
+      "author_note": false,
+      "indent": 2,
+      "blank_line": 1
+    }
+  ]
+}

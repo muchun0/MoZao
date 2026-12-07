@@ -177,3 +177,37 @@ def _xml_escape(s: str) -> str:
         .replace("<", "&lt;")
         .replace(">", "&gt;")
     )
+
+
+def chapter_display_title(ch, fallback_no: int) -> str:
+    """章节展示标题：已有「第…章」前缀则原样，否则补全。下载与打包共用同一口径。"""
+    title = (ch.title or "").strip() or f"第{fallback_no}章"
+    if title.startswith("第") and "章" in title:
+        return title
+    return f"第{fallback_no}章 {title}"
+
+
+def build_plain_export(store: ProjectStore, cfg, fmt: str) -> str:
+    """TXT / Markdown 由已保存章节直接拼接：零模型依赖，不需要 provider / API Key。
+
+    与 `webapp/routers/projects_base.py` 的下载门面逐字一致（导出只读，不计费）；
+    打包层复用本函数，保证「发布包内 TXT/Markdown」与单格式下载逐字节一致。
+    """
+    chapters = store.list_chapters()
+    if not chapters:
+        raise RuntimeError("还没有已保存的章节正文，无法导出纯文本")
+    lines: list[str] = []
+    if fmt == "md":
+        lines += [f"# {cfg.effective_title()}", ""]
+        if cfg.premise:
+            lines += [f"> {cfg.premise}", ""]
+        for ch in chapters:
+            lines += [f"## {chapter_display_title(ch, ch.no)}", "", (ch.content or "").strip(), ""]
+    else:
+        lines += [cfg.effective_title(), ""]
+        if cfg.premise:
+            lines += [cfg.premise, ""]
+        for ch in chapters:
+            lines += [chapter_display_title(ch, ch.no), "", (ch.content or "").strip(), ""]
+    return "\n".join(lines)
+

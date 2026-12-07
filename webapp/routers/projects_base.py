@@ -308,6 +308,9 @@ def project_detail(project_id: str, user: dict = Depends(_require_user)):
             "style_fingerprint": bool(getattr(cfg, "style_fingerprint", False)),
             # R41 资产库是用户级能力，以全局 sys_config 为准（关闭时入口消失）
             "asset_pack": db.asset_pack_enabled(),
+            # R42 发布导出增强与复盘：预设面板 / 复盘入口随项目开关显示
+            "export_preset": bool(getattr(cfg, "export_preset", False)),
+            "export_review": bool(getattr(cfg, "export_review", False)),
         },
         "state": state.to_dict(),
         "task_id": task_snap.get("task_id", ""),

@@ -84,14 +84,18 @@ def _decode_json(raw: bytes, name: str) -> dict:
     return data
 
 
-def _safe_member_name(name: str) -> str:
-    """校验 zip 内条目名：白名单相对路径，拒绝穿越/绝对路径/反斜杠。"""
+def _safe_member_name(name: str, pattern: re.Pattern = _MEMBER_RE) -> str:
+    """校验 zip 内条目名：白名单相对路径，拒绝穿越/绝对路径/反斜杠。
+
+    `pattern` 允许调用方传入自己的条目白名单（如 R42 发布包的多格式文件），
+    默认保持资产包白名单不变，避免影响既有 `.mzpack` 行为。
+    """
     raw = str(name or "")
     if not raw or "\\" in raw or raw.startswith("/") or raw.startswith("~"):
         raise PackError(f"非法条目路径：{name!r}")
     if any(part in ("..", ".") for part in raw.split("/")):
         raise PackError(f"条目路径含越界段：{name!r}")
-    if not _MEMBER_RE.match(raw):
+    if not pattern.match(raw):
         raise PackError(f"条目不在允许白名单内：{name!r}")
     if raw.startswith("refs/"):
         suffix = Path(raw).suffix.lower()
@@ -119,11 +123,13 @@ def _check_entry(info: zipfile.ZipInfo) -> None:
         raise PackError(f"压缩比超过 {MAX_COMPRESS_RATIO}:1：{info.filename!r}")
 
 
-def safe_read_members(data: bytes) -> dict[str, bytes]:
+def safe_read_members(data: bytes, pattern: re.Pattern | None = None) -> dict[str, bytes]:
     """安全读取 zip 全部条目（不落盘），返回 {相对路径: bytes}。
 
     R42 打包预览/解包核对可直接复用本函数；所有上限与路径校验在此统一执行。
+    `pattern` 为空时沿用资产包白名单（`.mzpack`），调用方可传入自定义条目白名单。
     """
+    allowed = pattern or _MEMBER_RE
     if not isinstance(data, (bytes, bytearray)):
         raise PackError("资产包必须是二进制 zip")
     if len(data) > MAX_PACK_BYTES:
@@ -141,7 +147,7 @@ def safe_read_members(data: bytes) -> dict[str, bytes]:
         if len(infos) > MAX_ENTRIES:
             raise PackError(f"条目数超过 {MAX_ENTRIES} 上限")
         for info in infos:
-            name = _safe_member_name(info.filename)
+            name = _safe_member_name(info.filename, allowed)
             if name in members:
                 raise PackError(f"条目重复：{name!r}")
             _check_entry(info)
@@ -152,13 +158,14 @@ def safe_read_members(data: bytes) -> dict[str, bytes]:
     return members
 
 
-def safe_extract_to(data: bytes, dest_dir: str | Path) -> list[str]:
+def safe_extract_to(data: bytes, dest_dir: str | Path,
+                    pattern: re.Pattern | None = None) -> list[str]:
     """安全解包到目标目录（供 R42 复用），返回写出的相对路径列表。
 
     除 `safe_read_members` 的全部校验外，落盘前再校验 `realpath` 位于目标目录内，
     双重防护路径穿越；写入使用 `..mzpack-tmp` 临时文件 + `os.replace`。
     """
-    members = safe_read_members(data)
+    members = safe_read_members(data, pattern)
     dest = Path(dest_dir).resolve()
     written: list[str] = []
     for name, raw in members.items():

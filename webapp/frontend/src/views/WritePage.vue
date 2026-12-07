@@ -8,7 +8,7 @@
                    :loading="loadingChapter"
                    @save="save" @back="$router.push(`/project/${pid}`)"
                    @versions="versionsDialog = true" @continue="generate('continue')"
-                   @select="onSelect" />
+                   @polish="openPolishPanel" @select="onSelect" />
     <WritingSidebar :pid="pid" :ch="currentNo" @jump="switchChapter" @open-search="openSearchHit" />
     <div class="right">
       <!-- R28：小墨段落浮层与右栏 tab 互斥（打开时暂隐） -->
@@ -46,7 +46,16 @@
 
     <InlineFloatBar :show="floatBar.show" :x="floatBar.x" :y="floatBar.y"
                     @rewrite="generate('rewrite')" @expand="generate('expand')"
-                    @ask="openDockFromSelection" />
+                    @annotate="openAnnotation" @ask="openDockFromSelection" />
+
+    <!-- R36 选句批注浮层与建议抽屉：只改选中区间，逐条核销 -->
+    <AnnotationPopover :show="annotation.show" :x="annotation.x" :y="annotation.y"
+                       :quote="annotation.text" @submit="submitAnnotation"
+                       @close="annotation.show = false" />
+    <PolishDrawer ref="polishDrawer" v-model="polishOpen" :pid="pid" :chapter-no="currentNo"
+                  :scope="polishScope" :instruction="polishInstruction"
+                  :selection-text="polishSelectionText"
+                  @applied="onPolishApplied" @focus-span="onPolishFocus" />
 
     <!-- 空书兜底：没有章节时给出去处，避免停在一张空白编辑器上 -->
     <div v-if="!chapters.length && !loadingChapter" class="wp-empty">
@@ -65,7 +74,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChapters, getChapter, updateChapterContent, createChapter } from '../api/novel'
@@ -80,6 +89,8 @@ import WritingEditor from '../components/write/WritingEditor.vue'
 import CandidatePanel from '../components/write/CandidatePanel.vue'
 import DirectionPanel from '../components/write/DirectionPanel.vue'
 import InlineFloatBar from '../components/write/InlineFloatBar.vue'
+import AnnotationPopover from '../components/write/AnnotationPopover.vue'
+import PolishDrawer from '../components/write/PolishDrawer.vue'
 import StorySearch from '../components/write/StorySearch.vue'
 import WritingSidebar from '../components/write/WritingSidebar.vue'
 import { searchSelection } from '../utils/writingSidebar'
@@ -115,6 +126,14 @@ const floatBar = ref({ show: false, x: 0, y: 0 })
 const genToken = ref('')
 // R28 段落浮层：anchor 为当前段落在正文中的区间（后端按同一偏移渲染段落窗口）
 const dock = ref({ open: false, start: 0, end: 0, paraIndex: 1, paragraph: '', preset: '' })
+
+// R36 分层润色：建议抽屉 + 选句批注浮层
+const polishOpen = ref(false)
+const polishScope = ref(null)
+const polishInstruction = ref('')
+const polishSelectionText = ref('')
+const polishDrawer = ref(null)
+const annotation = ref({ show: false, x: 0, y: 0, start: 0, end: 0, text: '' })
 
 // R26 剧情走向
 const dirStuckType = ref('')
@@ -156,6 +175,8 @@ async function loadChapter(no) {
     dirToken.value = ''
     floatBar.value.show = false
     dock.value.open = false
+    annotation.value.show = false
+    polishOpen.value = false
     await loadDrafts(no)
     await loadDirNotes(no)
     refreshEstimate()
@@ -507,6 +528,56 @@ function openDockFromSelection() {
 /** 应用建议后刷新正文/版本（来源是同一个写通道，保留在写作页现场）。 */
 async function onDockApplied() {
   dock.value.open = false
+  await loadChapter(currentNo.value)
+  await loadChapters()
+}
+
+// ---------- R36 分层润色 / 选句批注 ----------
+
+/** 打开建议抽屉（整章润色）：作者在抽屉内选档位后开始。 */
+function openPolishPanel() {
+  if (!current.value) return
+  if (dirty.value) { ElMessage.warning('请先保存当前修改再润色'); return }
+  polishScope.value = null
+  polishInstruction.value = ''
+  polishSelectionText.value = ''
+  polishOpen.value = true
+}
+
+/** 选区「批注」：弹出浮层写一句意见，只改选中区间。 */
+function openAnnotation() {
+  if (!current.value) return
+  if (dirty.value) { ElMessage.warning('请先保存当前修改再批注'); return }
+  const sel = selection.value
+  if (sel.end <= sel.start) { ElMessage.warning('请先选中一段文字'); return }
+  annotation.value = {
+    show: true, x: floatBar.value.x, y: floatBar.value.y + 40,
+    start: sel.start, end: sel.end, text: content.value.slice(sel.start, sel.end),
+  }
+  floatBar.value.show = false
+}
+
+/** 提交批注：以 L2 档位 + 选区 + 意见创建润色会话。 */
+async function submitAnnotation(instruction) {
+  const anno = { ...annotation.value }
+  annotation.value.show = false
+  polishScope.value = { type: 'span', start: anno.start, end: anno.end }
+  polishInstruction.value = instruction
+  polishSelectionText.value = anno.text
+  polishOpen.value = true
+  await nextTick()
+  polishDrawer.value?.run({ tier: 'L2', scope: polishScope.value, instruction })
+}
+
+/** 抽屉内点「定位」：在编辑器中选中对应区间。 */
+function onPolishFocus(span) {
+  if (!Array.isArray(span) || span.length !== 2) return
+  editorRef.value?.focusAt(span[0], span[1])
+}
+
+/** 应用润色后刷新正文与版本（apply 只写 1 版）。 */
+async function onPolishApplied() {
+  polishOpen.value = false
   await loadChapter(currentNo.value)
   await loadChapters()
 }

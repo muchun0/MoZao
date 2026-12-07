@@ -245,9 +245,9 @@ FEATURE_FLAGS: list[FeatureFlag] = [
     FeatureFlag("review", "polish_tiers", False,
                 "分层润色与批注核销（REQ-R36）：L1/L2/L3 档位 + 选句批注 + 核销台账；"
                 "False=整章润色保持一刀切，/polish/* 404"),
-    FeatureFlag("review", "polish_rule_check", False,
-                "润色规则层检查（REQ-R36）：仅在 polish_tiers 开启时生效；本批次统一按「新开关默认关」置 False，"
-                "R36 落地时可按 TECH-R36 决定是否改为默认 True"),
+    FeatureFlag("review", "polish_rule_check", True,
+                "润色规则层检查（REQ-R36）：仅在 polish_tiers 开启时生效；按 TECH-R36 默认 True"
+                "（零成本确定性检查，被上层 polish_tiers 门控，关闭态行为逐字不变）"),
     # R37 设定档案开放与素材库
     FeatureFlag("memory", "author_archive", False,
                 "设定档案与素材库（REQ-R37）：档案浏览/维护/检索 + 素材导入导出；"

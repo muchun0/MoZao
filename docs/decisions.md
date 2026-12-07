@@ -804,3 +804,23 @@
 - MockClient 新增 `选题方案卡·propose/expand/validate` 三个精确标记分支，仅用于离线冒烟；真实提示词不含该标记时行为不变。
 
 **验收**：新增 `tests/test_topic_solution.py` 18 条（P0 覆盖归属 403、propose 不计费/限频、重复与并发 create-project 只建一个、开关关闭 404 且先于鉴权、无样本降级；P1 覆盖字段校验/判重/单卡重生成/有样本溯源/DB 幂等）。`pytest -m p0` 156 passed；全量 1907 passed / 9 failed，失败项均为基线同样存在的环境问题（skills/state_graph 种子缺失、Windows `os.replace` 文件锁瞬时错误），未改动 `origin/devtest` 基线单跑为 1892 passed / 7 failed，无新增基线下降。Mock 端到端冒烟跑通「一句想法→propose→expand→validate→create-project→调研启动」。
+## 2026-12-07 R36 分层润色与选句批注核销（feat/r36-polish-tiers）
+
+**背景**：REQ-R36 / TECH-R36 v0.2。在 R34 批次 0 的 `polish_tiers` 开关、`webapp/routers/projects_polish.py` 空模块与 `novel_gen/pipeline/polish/` 空包基座上落位 FR-1～FR-6。
+
+**决策**
+1. **`polish_rule_check` 恢复默认 True**：TECH 将其标为「唯一默认开启项」，且被 `polish_tiers`（默认 False）门控，关闭态行为逐字不变，故按 TECH 恢复 True；R34 当时统一置 False 的临时口径到此结束（见 2026-12-07 R34 批次 0 决策第 3 条）。
+2. **档位是「允许改动类型」的白名单，不是提示词前缀**：`tiers.classify_change` 用字符级 `SequenceMatcher` 判定——L1 只放行标点/错别字/去重，L2 改动比例 ≤60%、L3 ≤85%，且数字信息不得丢失；越界不丢弃，置 `out_of_tier=True` 由前端标红、作者显式确认（TECH §4）。规则层先跑（`polish_rule_check`），三档各再调用一次模型；模型异常降级为「仅规则层」并标 `degraded`，无任何建议时返回 422、不产生空会话。
+3. **正文写入不另起权威源**：会话只存条目与状态，草稿由「当前正文 + 已接受条目」实时派生；`apply` 经既有 `novel_gen.store.inline_edit.apply_inline_text` 整段替换基准内容并追加版本，多次 accept 也只产生 **1 个** `source=polish` 版本，天然可回退；`accept/reject` 幂等，`apply` 重复调用返回同一 `applied_version`。
+4. **`projects/{id}/polish/rejected.json` 唯一写入口**：`session.record_rejection(store, chapter_no, original, kind, scope="polish", reason="")`，幂等去重、原子写；R36 退回写 `scope=polish`，R40 一致性误报通过同一函数追加 `scope=consistency`，两侧不各自读写。后续润色按「同章 + 规范化片段 + 类型」过滤已退回改法。
+5. **开关关闭一律 404**：路由先 `_store_or_404` 做鉴权+项目定位+`polish_tiers` 门控，关闭时新接口 404；既有整章润色链路未改动，关闭态行为逐字一致。
+6. **FR-4 增加 `expand` 接口**：TECH 只列了 `compress`，FR-4 同时要求定向扩写；沿用同一 `create_special_session` 与核销/应用通道，仅多一个 `POST .../chapters/{no}/expand`。
+7. **计费口径**：三档/压缩/扩写按模型实际生成字数 `settle_product(kind="polish", key=session_id)`；规则检查、报告、接受/退回/应用不产生模型调用，不计费。
+8. **环境隔离**：独立 `mozao_r36` 库、`DATA_DIR=D:\NovelData\wt-r36`、后端 8103 / 前端 dev 5203，不碰主目录与 docker compose。
+
+**踩坑 / 边界**
+- 模型返回的是「原文片段」而非偏移，服务端用 `content.find` 在选区内定位；定位失败丢弃单条并留痕，避免错位写入。选区外逐字不变由 `build_draft` 的区间拼接保证。
+- 前端编辑器仍是 textarea，故批注/建议以「抽屉 + 浮层 + 定位选中」呈现，不重写编辑内核，也不做正文内联高亮。
+- Windows `os.replace` 存在瞬时 `WinError 5`，`atomic_write_json` 已做指数退避重试并保留直写兜底（与既有落盘坑一致）。
+
+**验收**：`tests/test_polish.py` 13 passed（含 mock 冒烟：建章→规则检查→L2 润色→接受 2/退回 1→apply 版本 +1→回退）；P0/质检相关子集 159 passed；全量 13 failed 与未改动 `origin/devtest` 基线完全一致（admin/skills 种子缺失、`state_views` 既有断言、Windows 文件锁、既有 499/500 断言），无新增基线下降；前端 `npm run build` 通过，`git diff origin/devtest -- requirements.txt Dockerfile` 为空。

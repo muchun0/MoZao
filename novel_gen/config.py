@@ -20,6 +20,20 @@ from typing import Optional
 GENRES = ["玄幻", "仙侠", "都市", "科幻", "历史", "悬疑", "言情", "游戏", "奇幻", "体育", "军事", "自定义"]
 
 
+def _env_int(name: str, default: int) -> int:
+    """读取正整数环境变量；非法/缺失回默认值（配置项不因环境脏值崩溃）。"""
+    try:
+        value = int(os.environ.get(name, "") or default)
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+# R35 选题方案：单人每日 propose 次数上限（配置项而非功能开关；0/非法回默认）。
+# 选题不产生正文，按「创建不扣费」处理，仅做频率限制防刷。
+TOPIC_DAILY_LIMIT = _env_int("MOZAO_TOPIC_DAILY_LIMIT", 20)
+
+
 # =====================================================================
 # 功能开关注册表（唯一事实来源）
 # ---------------------------------------------------------------------

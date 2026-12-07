@@ -44,7 +44,44 @@
 
     <el-dialog v-model="showCreate" title="新建小说" width="780px" class="create-dialog"
                :close-on-click-modal="false" append-to-body>
-      <el-form :model="form" label-width="110px">
+      <!-- R35 选题方案：开关开启时第一屏改为「说一句想法」，关闭时保持原空表单 -->
+      <div v-if="topicEnabled && topicMode === 'idea'" class="topic-box">
+        <div class="topic-lead">说一句你的想法，系统给出几套立意不同的方案，选一个就能直接开书。</div>
+        <el-input v-model="topicSeed" type="textarea" :rows="3" maxlength="200" show-word-limit
+                  placeholder="例如：被逐出师门的废柴少年，觉醒了只有自己能看见的功法面板" />
+        <div class="topic-tools">
+          <el-button type="primary" :loading="topicLoading" @click="doPropose">默认就行</el-button>
+          <el-button link type="primary" @click="switchToForm">手动填表</el-button>
+          <el-button link @click="topicAdvanced = !topicAdvanced">
+            {{ topicAdvanced ? '收起高级设置' : '高级设置' }}
+          </el-button>
+        </div>
+        <div v-if="topicAdvanced" class="topic-advanced">
+          <el-input v-model="topicGenre" placeholder="赛道（可选，留空由系统推断）" />
+          <el-input v-model="topicAudience" placeholder="目标受众（可选，留空由系统推断）" />
+        </div>
+        <div v-if="topicCards.length" class="topic-cards">
+          <el-card v-for="c in topicCards" :key="c.card_id" class="topic-card" shadow="never">
+            <div class="topic-card-head">
+              <b>{{ c.title }}</b>
+              <el-tag v-if="c.similarity_flag" size="small" type="warning">与其它方案接近</el-tag>
+            </div>
+            <div class="topic-line">{{ c.logline }}</div>
+            <div class="topic-meta"><span>核心冲突</span>{{ c.core_conflict }}</div>
+            <div class="topic-meta"><span>受众定位</span>{{ c.audience }}</div>
+            <div class="topic-meta"><span>差异化点</span>{{ c.differentiation }}</div>
+            <div class="topic-meta"><span>开篇钩子</span>{{ c.opening_hook }}</div>
+            <div class="topic-card-actions">
+              <el-button size="small" type="primary" :loading="creatingCardId === c.card_id"
+                         @click="doCreateFromCard(c)">用它开书</el-button>
+              <el-button size="small" :loading="validatingCardId === c.card_id"
+                         @click="doValidate(c)">可行性验证</el-button>
+            </div>
+          </el-card>
+        </div>
+      </div>
+
+      <el-form v-if="!(topicEnabled && topicMode === 'idea')" :model="form" label-width="110px">
         <div class="fg-title">基本信息</div>
         <p class="fg-min-hint">带 * 为必填，其余选填。最少填书名 + 一句核心设定即可开始，后续可在项目里补充。</p>
         <el-form-item label="书名" required>
@@ -133,7 +170,17 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <div class="create-foot">
+        <div v-if="topicEnabled && topicMode === 'idea'" class="create-foot">
+          <div class="create-est">
+            <span>选题方案不产生正文，<b>不计费</b></span>
+            <span class="muted">选「用它开书」后再按实际生成字数结算</span>
+          </div>
+          <div>
+            <el-button @click="showCreate=false">取消</el-button>
+            <el-button type="primary" :loading="topicLoading" @click="doPropose">默认就行</el-button>
+          </div>
+        </div>
+        <div v-else class="create-foot">
           <div class="create-est">
             <span>预估费用 <b>约 ¥{{ estPrice }}</b>（目标 {{ form.total_words }} 字）</span>
             <span class="muted">创建不扣费，生成后按实际字数结算</span>
@@ -154,15 +201,59 @@
         <el-button type="primary" @click="downloadFormat">下载示例（.txt）</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="validationOpen" title="可行性验证" size="440px">
+      <div v-if="validationLoading" v-loading="true" style="height:160px"></div>
+      <div v-else-if="validation" class="validation-box">
+        <div class="v-section">
+          <div class="v-label">同题材市场分布</div>
+          <div>{{ validation.market || '暂无同题材样本（以下均为推断）' }}</div>
+        </div>
+        <div class="v-section">
+          <div class="v-label">同质化程度</div>
+          <div>{{ validation.saturation || '—' }}</div>
+        </div>
+        <div class="v-section">
+          <div class="v-label">优势项</div>
+          <ul><li v-for="(s, i) in validation.strengths" :key="'s'+i">{{ s }}</li></ul>
+          <span v-if="!validation.strengths?.length" class="muted">暂无</span>
+        </div>
+        <div class="v-section">
+          <div class="v-label">竞争盲区</div>
+          <ul><li v-for="(b, i) in validation.blind_spots" :key="'b'+i">{{ b }}</li></ul>
+          <span v-if="!validation.blind_spots?.length" class="muted">暂无</span>
+        </div>
+        <div class="v-section">
+          <div class="v-label">差异化切入建议</div>
+          <div>{{ validation.angle || '—' }}</div>
+        </div>
+        <div class="v-section">
+          <div class="v-label">信息来源</div>
+          <template v-if="validation.sources?.length">
+            <el-tag v-for="(s, i) in validation.sources" :key="'src'+i" size="small" effect="plain"
+                    style="margin:0 6px 6px 0">{{ s.title }}</el-tag>
+          </template>
+          <span v-else class="muted">暂无来源</span>
+        </div>
+        <div class="v-section">
+          <div class="v-label">推断项</div>
+          <div v-for="(f, i) in validation.inference_flags" :key="'inf'+i" class="v-infer">推断：{{ f }}</div>
+          <span v-if="!validation.inference_flags?.length" class="muted">无</span>
+        </div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { listProjects, createProject, archiveProject, cloneProject, deleteProject, getBalance } from '../api/project'
+import { listTopics, proposeTopic, validateTopic, createProjectFromTopic } from '../api/topic'
 import { parseContent } from '../api/tools'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
+const router = useRouter()
 const list = ref([])
 const balance = ref(0)
 const titleInputRef = ref(null)
@@ -176,6 +267,21 @@ const showFormat = ref(false)
 const fileMsg = ref('')
 const charInput = ref('')
 const forbidInput = ref('')
+// R35 选题方案状态
+const topicEnabled = ref(false)
+const topicMode = ref('idea')
+const topicSeed = ref('')
+const topicGenre = ref('')
+const topicAudience = ref('')
+const topicAdvanced = ref(false)
+const topicLoading = ref(false)
+const topicCards = ref([])
+const topicId = ref('')
+const creatingCardId = ref('')
+const validatingCardId = ref('')
+const validationOpen = ref(false)
+const validationLoading = ref(false)
+const validation = ref(null)
 
 const formatSample = [
   '《示例书名》',
@@ -388,7 +494,73 @@ async function doDelete(p) {
   load()
 }
 
-onMounted(() => { load(); loadBalance() })
+// R35 选题方案：探测开关（关闭时后端 /api/topics 404，保持原空表单）
+async function detectTopic() {
+  try {
+    await listTopics({ status: 'draft' })
+    topicEnabled.value = true
+  } catch {
+    topicEnabled.value = false
+  }
+}
+function switchToForm() {
+  topicMode.value = 'form'
+}
+async function doPropose() {
+  const seed = (topicSeed.value || '').trim()
+  if (!seed) {
+    ElMessage.warning('请先输入一句想法')
+    return
+  }
+  topicLoading.value = true
+  try {
+    const res = await proposeTopic({
+      seed_text: seed,
+      genre: (topicGenre.value || '').trim(),
+      audience: (topicAudience.value || '').trim(),
+    })
+    topicId.value = res.proposal_id
+    topicCards.value = res.cards || []
+    if (!topicCards.value.length) ElMessage.warning('未生成可用方案，可直接手动填表')
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '方案生成失败，可直接手动建书')
+  } finally { topicLoading.value = false }
+}
+async function doCreateFromCard(card) {
+  if (!topicId.value) return
+  creatingCardId.value = card.card_id
+  try {
+    const res = await createProjectFromTopic(topicId.value, { card_id: card.card_id })
+    ElMessage.success('已按方案建书')
+    showCreate.value = false
+    load()
+    if (res?.project_id) router.push('/project/' + res.project_id)
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '建书失败，可直接手动建书')
+  } finally { creatingCardId.value = '' }
+}
+async function doValidate(card) {
+  if (!topicId.value) return
+  validatingCardId.value = card.card_id
+  validationOpen.value = true
+  validationLoading.value = true
+  validation.value = null
+  try {
+    validation.value = await validateTopic(topicId.value, { card_id: card.card_id })
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '验证失败')
+    validationOpen.value = false
+  } finally {
+    validationLoading.value = false
+    validatingCardId.value = ''
+  }
+}
+// 每次打开新建弹窗回到「一句想法」第一屏（开关开启时）
+watch(showCreate, (open) => {
+  if (open && topicEnabled.value) topicMode.value = 'idea'
+})
+
+onMounted(() => { load(); loadBalance(); detectTopic() })
 </script>
 
 <style scoped>
@@ -417,6 +589,23 @@ onMounted(() => { load(); loadBalance() })
 .create-est b { color: #c9a227; }
 .create-est .muted { font-size: 12px; }
 .create-balance-warn { font-size: 12px; color: #f56c6c; }
+/* R35 选题第一屏与方案卡 */
+.topic-box { display: flex; flex-direction: column; gap: 12px; }
+.topic-lead { font-size: 13px; color: #606266; }
+.topic-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topic-advanced { display: flex; gap: 10px; flex-wrap: wrap; }
+.topic-advanced .el-input { flex: 1; min-width: 200px; }
+.topic-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.topic-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.topic-line { font-size: 13px; color: #303133; margin: 6px 0; }
+.topic-meta { font-size: 12px; color: #606266; line-height: 1.6; }
+.topic-meta span { color: #909399; margin-right: 6px; }
+.topic-card-actions { display: flex; gap: 8px; margin-top: 10px; }
+.validation-box { display: flex; flex-direction: column; gap: 14px; }
+.v-section { font-size: 13px; color: #303133; line-height: 1.7; }
+.v-label { font-size: 12px; color: #909399; margin-bottom: 2px; }
+.v-section ul { margin: 4px 0 0; padding-left: 18px; }
+.v-infer { color: #909399; font-size: 12px; }
 .fg-note { font-size: 12px; color: #909399; margin: -2px 0 8px 110px; line-height: 1.6; }
 .fg-min-hint { font-size: 12px; color: #606266; margin: 0 0 10px 8px; line-height: 1.6; }
 .fg-chap-hint { font-size: 12px; color: #909399; margin: -4px 0 8px 110px; }

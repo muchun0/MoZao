@@ -151,10 +151,11 @@
 | `projects_inline.py` | **R25 内联写作 + 全文检索（2026-11-18）** | 生成 `POST /chapters/{no}/inline/generate`、采纳 `POST .../adopt`、草稿 `GET .../drafts`、预估 `GET .../estimate`（只读）；检索 `GET /api/projects/{id}/search`（R28/R29 共用，只读）。仅做鉴权/参数/异常→HTTP 映射，业务在 inline_service / search_service |
 | `projects_branches.py` | **R26 剧情走向候选 + 写作便签（2026-11-18）** | 生成 `POST /chapters/{no}/branches/generate`、采纳为便签 `POST .../adopt`、便签列表 `GET .../notes`、删除单条 `DELETE .../notes/{draft_id}`；只做鉴权/参数/异常→HTTP，业务在 `branch_service` |
 | `projects_writing.py` | **R29 写作侧栏只读聚合（2026-11-18）** | `GET /api/projects/{id}/writing-context?ch=N`：当前章计划/出场人物/本章伏笔/五态计数；只做鉴权、项目权限与 `ch` 校验（非法 400 `BAD_CHAPTER`），业务在 `webapp/writing_context.py`，不写盘、不计费 |
+| `topics.py` | **R35 选题方案与价值验证（2026-12-07）** | 建书前选题：`POST /api/topics/propose`（一句想法→3~5 张方案卡，不计费/日限频）、`POST /api/topics/{id}/expand`（单卡重生成）、`POST /api/topics/{id}/validate`（拆书库溯源可行性）、`POST /api/topics/{id}/create-project`（复用 `POST /api/projects` 原子落地，重复提交只建一个）、`GET /api/topics`；开关 `topic_solution` 关闭时本文件全部 404，建书链路逐字不变；业务在 `core_topic.py` |
 | `admin.py` | 站长后台 | 用户/代理/项目/退款/流水/日志/系统参数 + `GET /api/admin/quality-report` 质量报表（P2-4）+ **`GET/PUT /api/admin/config` 生成引擎开关管理（100 开关，key 白名单+类型/范围/select 枚举校验+审计）** |
 | `assistant.py` | 小墨AI | 项目内写作对话（REQ-小墨AI 一期）：会话创建/列表/详情（含消息分页）/发消息/删除 5 条；全部走 `_require_user` + `_check_project_access` + 会话归属校验；发消息同步返回回复与确定性卡片 |
 
-> **R34 批次 0 路由占位**：预置 `topics.py`（R35）、`projects_polish.py`（R36）、`projects_archive.py`（R37）、`outline_lint.py`（R38）、`projects_export.py`（R42）、`assets.py`（R41）六个空文件，仅在 `server.py` 登记导入、**不注册任何路由**；后续功能会话各自只改对应文件，避免反复修改 `server.py`。
+> **R34 批次 0 路由占位**：预置 `projects_polish.py`（R36）、`projects_archive.py`（R37）、`outline_lint.py`（R38）、`projects_export.py`（R42）、`assets.py`（R41）五个空文件，仅在 `server.py` 登记导入、**不注册任何路由**；`topics.py`（R35）已由 R35 落地为正式路由。后续功能会话各自只改对应文件，避免反复修改 `server.py`。
 
 > 拆分史：原 `webapp/server.py` 2853 行单文件 → `core.py` + `routers/`（2026-09-20，拆后 openapi 路由集合 96=96 逐字节一致）。**新增业务路由时按域放入对应 routers 模块，禁止回写 core.py/server.py 堆逻辑**。**2026-10-28 再拆 core.py 1377 行** → 薄门面 core.py + 6 业务域子模块（core_runtime/models/auth/project/settle/generate），行为零变化验证：全量 pytest 1053 绿 + /api 路由 127=127 逐字节一致 + 门面 161 符号再导出面完整。
 
@@ -198,7 +199,7 @@
 | `sys_config` / `sys_config_log` | **后台开关管理（REQ-后台开关管理）**：全局生成引擎开关唯一运行时权威（106 项由 FEATURE_FLAGS seed 幂等同步，新增开关自动入表）；`sys_config_log` 记录每次修改的旧值/新值/operator |
 | `agent_trace` | Agent 全链路执行快照（LLM 调用明细/成本事件/质量校验；trace_id 串联单次任务，预留 user_id/scene/extra 支撑监控与用户分析）；P2-4 `quality_report` 据此聚合质检分布/重写率/弃书风险；小墨AI 调用以 `scene=assistant` 落表 |
 | `conversations` / `messages` | **小墨AI 会话（REQ-小墨AI 一期）**：`conversations`（project_id/user_id/title/mode/时间）与 `messages`（conversation_id/role/content/extra JSON：卡片、token、章节号、降级标记）；项目产物仍是评估事实来源，会话表只存对话 |
-| `topic_proposals` | **R35 选题草案（R34 批次 0 预置）**：建书前的方案卡生命周期（id `tp_` 前缀/user_id/seed_text/genre/audience/cards JSON/status）；选题发生时项目目录尚不存在，故入库 |
+| `topic_proposals` | **R35 选题草案（R35 已落地）**：建书前的方案卡生命周期（id `tp_` 前缀/user_id/seed_text/genre/audience/cards JSON/status/project_id）；选题发生时项目目录尚不存在，故入库；`status` draft→used 原子更新 + `project_id` 回指保证重复提交只建一个项目 |
 | `asset_packs` | **R41 资产包元信息（R34 批次 0 预置）**：id `ap_` 前缀/user_id/name/asset_type/source_project_id/source_range/payload_path/schema_version；资产文件落数据根 `assets/{user_id}/{ap_id}/` |
 | `export_presets` | **R42 用户自定义导出预设（R34 批次 0 预置）**：id/user_id/project_id/name/rules_json/时间；内置预设仍在 `novel_gen/export/export_presets.json` |
 

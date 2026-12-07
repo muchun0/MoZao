@@ -298,8 +298,12 @@ def project_detail(project_id: str, user: dict = Depends(_require_user)):
     return {
         "id": store.dir.name,
         "config": _cfg_to_dict(cfg),
-        # R37：前端据此决定是否展示「设定档案」入口（开关关闭时入口消失）
-        "features": {"author_archive": bool(getattr(cfg, "author_archive", False))},
+        # R37/R40：前端据此决定是否展示「设定档案」「一致性告警」入口（开关关闭时入口消失）
+        "features": {
+            "author_archive": bool(getattr(cfg, "author_archive", False)),
+            "consistency_alert_panel": bool(getattr(cfg, "consistency_alert_panel", False)),
+            "memory_preview": bool(getattr(cfg, "memory_preview", False)),
+        },
         "state": state.to_dict(),
         "task_id": task_snap.get("task_id", ""),
         "agent": task_snap.get("agent", ""),

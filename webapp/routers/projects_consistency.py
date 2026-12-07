@@ -4,9 +4,13 @@
 约束：不触发重写、不写库、不落盘；所有接口统一用户身份校验 + 项目权限校验。
 """
 from ..core import *  # noqa: F401,F403  共享 app / 鉴权 / 项目定位
-from fastapi import Query
+from ..logger import get_logger
+from fastapi import Body, Query
+from novel_gen.pipeline import consistency_alerts as alerts
 from novel_gen.pipeline import consistency_report as report
 from novel_gen.pipeline import artifact_staleness as staleness
+
+logger = get_logger(__name__)
 
 
 def _clamp(value: int, lo: int, hi: int) -> int:
@@ -16,6 +20,33 @@ def _clamp(value: int, lo: int, hi: int) -> int:
 def _open_store(project_id: str, user: dict):
     _check_project_access(project_id, user)
     return _find_project(project_id)
+
+
+def _cfg(store):
+    """项目配置 + 后台全局开关（读接口同样以后台开关为唯一权威源）。"""
+    from ..config_overrides import apply_global_overrides
+    cfg = store.load_config()
+    try:
+        apply_global_overrides(cfg)
+    except Exception:
+        # 后台开关读不到时按项目配置继续，但必须留痕（降级必留痕）
+        logger.warning("全局开关覆盖失败（按项目配置继续）: project=%s",
+                       getattr(store, "dir", ""), exc_info=True)
+    return cfg
+
+
+def _require_flag(cfg, name: str, label: str) -> None:
+    """开关关闭时新增接口一律 404（REQ-R40 可关可退）。"""
+    if not bool(getattr(cfg, name, False)):
+        raise HTTPException(status_code=404, detail=f"{label}未开启")
+
+
+def _chapter_from_aid(aid: str) -> int:
+    """aid 形如 `{ch}-{hash}`；解析失败按非法请求返回 400。"""
+    head = str(aid or "").split("-", 1)[0]
+    if not head.isdigit() or int(head) <= 0:
+        raise HTTPException(status_code=400, detail="告警 id 非法")
+    return int(head)
 
 
 def _stale_set(flags: dict) -> set[int]:
@@ -148,3 +179,104 @@ def consistency_mentions(project_id: str, name: str,
         raise HTTPException(status_code=400, detail="name 不能为空")
     return report.search_mentions(store, name, alias,
                                   limit_chapters=_clamp(limit_chapters, 1, 200))
+
+
+# ---------------- R40 写作期一致性告警（只读投影 + 两个轻写接口） ----------------
+
+@app.get("/api/projects/{project_id}/consistency/alerts")
+def consistency_alerts(project_id: str, ch: int, include_minor: bool = False,
+                       limit: int = 50, user: dict = Depends(_require_user)):
+    """本章相关告警（默认只出 fatal/major）；账本异常按 kind 降级，不整页失败。"""
+    store = _open_store(project_id, user)
+    cfg = _cfg(store)
+    _require_flag(cfg, "consistency_alert_panel", "一致性告警")
+    if int(ch) <= 0:
+        raise HTTPException(status_code=400, detail="ch 必须是正整数")
+    return alerts.build_alerts(store, int(ch), cfg, include_minor=bool(include_minor),
+                               limit=_clamp(limit, 1, alerts.MAX_ALERTS))
+
+
+@app.get("/api/projects/{project_id}/consistency/alerts/{aid}/evidence")
+def consistency_alert_evidence(project_id: str, aid: str,
+                               user: dict = Depends(_require_user)):
+    """双端证据：本章位置 + 对照章原文（并排查看/跳转高亮）。"""
+    store = _open_store(project_id, user)
+    cfg = _cfg(store)
+    _require_flag(cfg, "consistency_alert_panel", "一致性告警")
+    chapter_no = _chapter_from_aid(aid)
+    data = alerts.build_alerts(store, chapter_no, cfg,
+                               include_minor=True, include_ignored=True)
+    item = next((x for x in data["items"] if x.get("aid") == aid), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail="告警不存在或已失效")
+    return {"item": item, "span": item.get("span"),
+            "evidence": item.get("evidence") or [], "ch": chapter_no}
+
+
+@app.post("/api/projects/{project_id}/consistency/alerts/{aid}/ignore")
+def consistency_alert_ignore(project_id: str, aid: str, payload: dict = Body(default={}),
+                             user: dict = Depends(_require_user)):
+    """误报标记（按 aid 幂等）：记录原因，复检不再提示；只记不学习。"""
+    store = _open_store(project_id, user)
+    cfg = _cfg(store)
+    _require_flag(cfg, "consistency_alert_panel", "一致性告警")
+    chapter_no = _chapter_from_aid(aid)
+    data = alerts.build_alerts(store, chapter_no, cfg,
+                               include_minor=True, include_ignored=True)
+    item = next((x for x in data["items"] if x.get("aid") == aid), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail="告警不存在或已失效")
+    entry = alerts.record_ignored(
+        store, aid=aid, aid_hash_=item.get("aid_hash", ""), kind=item.get("kind", ""),
+        chapter_no=chapter_no, reason=str((payload or {}).get("reason") or ""))
+    return {"item": entry, "ignored": True, "ignored_count":
+            sum(1 for x in alerts.load_ignored(store) if int(x.get("ch") or 0) == chapter_no)}
+
+
+@app.post("/api/projects/{project_id}/consistency/impact")
+def consistency_impact(project_id: str, payload: dict = Body(...),
+                       user: dict = Depends(_require_user)):
+    """改设定的影响面：与章节 stale 判定同源，返回 regenerate_from 供既有门禁重写。"""
+    store = _open_store(project_id, user)
+    cfg = _cfg(store)
+    _require_flag(cfg, "consistency_alert_panel", "一致性告警")
+    entity = str((payload or {}).get("entity") or "").strip()
+    if not entity:
+        raise HTTPException(status_code=400, detail="entity 不能为空")
+    try:
+        return alerts.build_impact(
+            store, entity, change=str((payload or {}).get("change") or ""),
+            from_ch=int((payload or {}).get("from_ch") or 0), cfg=cfg)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/projects/{project_id}/chapters/{no}/memory-preview")
+def chapter_memory_preview(project_id: str, no: int, entity: str = "",
+                           user: dict = Depends(_require_user)):
+    """只读记忆装配预览（不进生成链路、不计费）；可按 entity 定位注入块。"""
+    store = _open_store(project_id, user)
+    cfg = _cfg(store)
+    _require_flag(cfg, "memory_preview", "记忆装配预览")
+    if int(no) <= 0:
+        raise HTTPException(status_code=400, detail="章号必须是正整数")
+    return alerts.build_memory_preview(store, int(no), cfg, entity=entity)
+
+
+@app.post("/api/projects/{project_id}/chapters/{no}/rejected")
+def chapter_rejected(project_id: str, no: int, payload: dict = Body(...),
+                     user: dict = Depends(_require_user)):
+    """记录批注拒绝：与 R36 共用 rejected.json 唯一写入口，scope=consistency。"""
+    store = _open_store(project_id, user)
+    cfg = _cfg(store)
+    _require_flag(cfg, "consistency_alert_panel", "一致性告警")
+    original = str((payload or {}).get("original") or "").strip()
+    if int(no) <= 0 or not original:
+        raise HTTPException(status_code=400, detail="章号与 original 不能为空")
+    entry = alerts.record_consistency_rejection(
+        store, chapter_no=int(no), original=original,
+        kind=str((payload or {}).get("kind") or ""),
+        reason=str((payload or {}).get("reason") or ""))
+    if not entry:
+        raise HTTPException(status_code=400, detail="original 规范化后为空，无法记录")
+    return {"item": entry}

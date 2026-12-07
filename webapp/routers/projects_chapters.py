@@ -54,10 +54,59 @@ def list_chapter_versions(project_id: str, no: int, user: dict = Depends(_requir
     """章节版本列表（REQ-章节版本化）：返回全部保留版本 + 当前选中标记 + 推荐徽章。"""
     _check_project_access(project_id, user)
     store = _find_project(project_id)
-    if store.load_chapter(no) is None:
+    # R39：多版候选可能尚未选定（无 HEAD），只要版本库有内容就允许查看版本
+    if store.load_chapter(no) is None and not store.list_versions(no):
         raise HTTPException(status_code=404, detail=f"章节 {no} 未生成")
     versions = attach_chapter_recommendations(store, no, store.list_versions(no))
     return {"no": no, "versions": versions}
+
+
+@app.get("/api/projects/{project_id}/chapters/{no}/versions/group/{group_id}")
+def list_chapter_version_group(project_id: str, no: int, group_id: str,
+                               user: dict = Depends(_require_user)):
+    """R39 多版候选组：返回同一次请求生成的全部候选版本（选中状态照旧）。
+
+    开关关闭 → 404（新接口不生效）；组内无版本 → 404。候选未选定前不顶稿，
+    这里只读既有版本索引，不新建版本文件/版本表。
+    """
+    _check_project_access(project_id, user)
+    store = _find_project(project_id)
+    cfg = _facts_cfg(store)
+    _require_flag(cfg, "chapter_multiversion")
+    versions = [v for v in store.list_versions(no)
+                if str(v.get("group_id") or "") == str(group_id)]
+    if not versions:
+        raise HTTPException(status_code=404, detail=f"候选组 {group_id} 不存在或已淘汰")
+    return {"no": no, "group_id": group_id, "versions": versions}
+
+
+@app.get("/api/projects/{project_id}/style/fingerprint")
+def get_style_fingerprint(project_id: str, user: dict = Depends(_require_user)):
+    """R39 文风指纹：全量重建并原子写 `style_fingerprint.json`（开关关闭 404）。"""
+    _check_project_access(project_id, user)
+    store = _find_project(project_id)
+    cfg = _facts_cfg(store)
+    _require_flag(cfg, "style_fingerprint")
+    from novel_gen.pipeline import style_fingerprint as sf
+    data = sf.compute_and_save(store)
+    return {"book": data.get("book") or {},
+            "chapters": data.get("chapters") or {},
+            "updated_at": data.get("updated_at")}
+
+
+@app.get("/api/projects/{project_id}/style/drift")
+def get_style_drift(project_id: str, from_ch: int, to_ch: int,
+                    user: dict = Depends(_require_user)):
+    """R39 文风漂移（读时算）：两章指纹差值与漂移分（开关关闭 404）。"""
+    _check_project_access(project_id, user)
+    store = _find_project(project_id)
+    cfg = _facts_cfg(store)
+    _require_flag(cfg, "style_fingerprint")
+    from novel_gen.pipeline import style_fingerprint as sf
+    try:
+        return sf.drift(store, from_ch, to_ch)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/projects/{project_id}/chapters/{no}/versions/{v}/select")
@@ -69,7 +118,8 @@ def select_chapter_version(project_id: str, no: int, v: int,
     """
     _check_project_access(project_id, user)
     store = _find_project(project_id)
-    if store.load_chapter(no) is None:
+    # R39：候选版本尚未顶稿时 HEAD 为空，但版本库里已有候选，允许直接选定
+    if store.load_chapter(no) is None and not store.list_versions(no):
         raise HTTPException(status_code=404, detail=f"章节 {no} 未生成")
     _assert_not_locked(store, "chapter", no, "本章已被用户锁定，如需切换版本请先解锁")
     with _LOCK:
@@ -99,7 +149,7 @@ def delete_chapter_version(project_id: str, no: int, v: int,
     """删除章节版本（版本质量扩展）：删除指定历史版本存档（当前选中版本不可删）。"""
     _check_project_access(project_id, user)
     store = _find_project(project_id)
-    if store.load_chapter(no) is None:
+    if store.load_chapter(no) is None and not store.list_versions(no):
         raise HTTPException(status_code=404, detail=f"章节 {no} 未生成")
     _assert_not_locked(store, "chapter", no, "本章已被用户锁定，如需删除版本请先解锁")
     with _LOCK:

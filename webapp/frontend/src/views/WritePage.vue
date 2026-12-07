@@ -27,6 +27,9 @@
             走向<span v-if="dirNotes.length" class="tab-badge">{{ dirNotes.length }}</span>
           </button>
           <button class="tab" :class="{ on: tab === 'search' }" @click="tab = 'search'">检索</button>
+          <!-- R39 文风指纹与漂移（开关关闭不渲染该 tab） -->
+          <button v-if="features.style_fingerprint" class="tab" :class="{ on: tab === 'style' }"
+                  @click="tab = 'style'">文风</button>
         </div>
         <CandidatePanel v-if="tab === 'ai'"
           :mode="mode" :target-words="targetWords" :candidate-count="candidateCount"
@@ -43,6 +46,21 @@
           @update:stuck-type="dirStuckType = $event" @update:stuck-text="dirStuckText = $event"
           @update:count="dirCount = $event" @generate="generateDirections"
           @adopt="adoptDirection" @use="useDirection" @delete-note="deleteDirNote" />
+        <div v-else-if="tab === 'style'" class="style-panel">
+          <p class="style-panel-hint">对比第 1 章与当前第 {{ currentNo }} 章的确定性文风指标（不调用模型、不计费）。</p>
+          <el-button size="small" :loading="driftLoading" :disabled="currentNo <= 1" @click="loadDrift">
+            生成漂移报告
+          </el-button>
+          <div v-if="drift" class="style-drift">
+            <p class="style-drift-score">漂移分：<b>{{ drift.drift_score }}</b></p>
+            <div v-for="key in METRIC_KEYS" :key="key" class="style-drift-row">
+              <span class="style-drift-name">{{ METRIC_LABELS[key] }}</span>
+              <span>{{ drift.from[key] }} → {{ drift.to[key] }}
+                （{{ drift.delta[key] >= 0 ? '+' : '' }}{{ drift.delta[key] }}）</span>
+            </div>
+          </div>
+          <p v-else-if="driftError" class="style-panel-error">{{ driftError }}</p>
+        </div>
         <StorySearch v-else :pid="pid" @open="openSearchHit" />
       </template>
     </div>
@@ -80,7 +98,7 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getChapters, getChapter, updateChapterContent, createChapter } from '../api/novel'
+import { getChapters, getChapter, updateChapterContent, createChapter, getStyleDrift } from '../api/novel'
 import { getProject } from '../api/project'
 import { inlineGenerate, inlineAdopt, getInlineDrafts, getInlineEstimate,
   contentHash, newClientToken } from '../api/inline'
@@ -116,6 +134,33 @@ const saving = ref(false)
 const tab = ref('ai')
 const versionsDialog = ref(false)
 const creatingChapter = ref(false)
+// R39 文风漂移面板（读时算，不调用模型）
+const driftLoading = ref(false)
+const drift = ref(null)
+const driftError = ref('')
+const METRIC_KEYS = ['avg_sentence_len', 'dialogue_ratio', 'para_len_p50',
+  'function_word_ratio', 'metaphor_density']
+const METRIC_LABELS = {
+  avg_sentence_len: '平均句长', dialogue_ratio: '对话占比', para_len_p50: '段落中位长',
+  function_word_ratio: '功能词占比', metaphor_density: '比喻密度',
+}
+
+async function loadDrift() {
+  if (currentNo.value <= 1) {
+    ElMessage.info('至少需要两章正文才能对比文风漂移')
+    return
+  }
+  driftLoading.value = true
+  driftError.value = ''
+  try {
+    drift.value = await getStyleDrift(pid, 1, currentNo.value)
+  } catch (e) {
+    drift.value = null
+    driftError.value = errorDetail(e, '漂移报告生成失败')
+  } finally {
+    driftLoading.value = false
+  }
+}
 
 const mode = ref('continue')
 const targetWords = ref(300)
@@ -652,6 +697,17 @@ watch(dirty, (v) => { if (v) { genToken.value = ''; dirToken.value = '' } })
 .wp-empty-actions { display: flex; gap: 10px; margin-top: 6px; }
 .wp-empty-tip { font-size: 12px; color: var(--muted); }
 .tabs { display: flex; border-bottom: 1px solid var(--card-line); }
+/* R39 文风漂移面板 */
+.style-panel { padding: 14px; overflow-y: auto; }
+.style-panel-hint { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.style-panel-error { margin-top: 10px; font-size: 12px; color: #c0392b; }
+.style-drift { margin-top: 14px; font-size: 13px; }
+.style-drift-score { margin: 0 0 8px; }
+.style-drift-row {
+  display: flex; justify-content: space-between; gap: 10px;
+  padding: 6px 0; border-bottom: 1px dashed var(--card-line);
+}
+.style-drift-name { color: var(--muted); }
 .tab {
   flex: 1; border: 0; background: transparent; padding: 10px 0; cursor: pointer;
   font-family: var(--sans); font-size: 13px; color: var(--muted);

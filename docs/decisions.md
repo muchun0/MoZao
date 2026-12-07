@@ -867,4 +867,26 @@
 - Windows `os.replace` 仍有瞬时 `WinError 5`：全量测试默认 C 盘临时目录会偶发两例原子写失败，改用 `--basetemp=D:\...` 后 1948 passed；与本次改动无关，属既有环境坑。
 - 数据库用例需显式 `DB_NAME=mozao_r40` 并从 `mozao` 复制种子（admin/skills），否则空库会报 `admin is None`；不碰主库与 docker compose。
 
-**验收**：新增 `tests/test_consistency_alerts.py` 6 条（第 32 章死亡/第 40 章再出场 → 1 条 death_state → ignore → 复检为空；aid 稳定性；影响面与 stale 逐章一致；记忆预览只读且命中设定；拒绝清单单写入口 + 提示词注入；账本损坏按 kind 降级）。相关回归 242 passed；全量 `1948 passed`（`mozao_r40` + `--basetemp=D:\pytest-r40-full`）；前端 `npm run build` 通过；`git diff origin/devtest -- requirements.txt Dockerfile` 为空，`git status` 无 `webapp/frontend/dist`。
+**验收**：新增 `tests/test_consistency_alerts.py` 6 条（第 32 章死亡/第 40 章再出场 → 1 条 death_state → ignore → 复检为空；aid 稳定性；影响面与 stale
+
+
+## 2026-12-08 R39 正文可控生成与多版并行（feat/r39-multiversion）
+
+**背景**：REQ-R39 / TECH-R39。在 `devtest f6f6122`（含 R35/R36/R37/R38/R40）上落位 FR-1～FR-5：段落功能、情绪基调/视角、2–3 版并行、文风指纹、漂移报告。
+
+**决策**
+1. **多版复用既有版本索引，不建第二权威源**：候选版本仍走 `save_chapter(promote=False)` → `VersionedProduct.commit`，只在既有 `chapter_versions.json` 的 history entry 增加 `group_id` / `emphasis` 字段；同一次请求的 2–3 版共用 group_id，`GET /versions/group/{group_id}` 只做过滤读。
+2. **候选不顶稿靠 promote=False 全链路**：`ChapterWriter.write(generation_params={group_id})` 判定为候选，三处 `save_chapter` 全部 `promote=False`，并跳过章末 `_write_post_gates`（Beat 门禁/机制账本/场景落盘/摘要）与 book_memory 记录，避免污染正式稿状态；选定由既有 `select_version` 完成，随后走既有 `sync_after_rewrite` 同步账本。
+3. **计费口径（P0）**：执行前 `_estimated_price` 按 `target_chars × versions` 预估（显式目标字数时不再套历史倍率）；生成完成后**一次** `settle_chapter_versions` 以快照差集按各版实际字数结算，候选照样计费（用户看到的就是内容）；单版异常立即 `_rollback_versions` 删除该次新增版本，失败版不计费；选定不新增版本 → 不重复结算；3 版全部失败 → 502，run 失败。
+4. **顺序生成而非线程并行**：`_generate_multiversion` 在同一 run 内顺序写 2–3 版。原因：`pipeline.cfg` 是本次 run 独占实例，`target_chars` 通过临时覆盖 `cfg.chapter_words` 生效；顺序执行可保证临时覆盖不串版、账本/版本锁不竞争，语义上仍是「多版并行可选」。
+5. **开关关闭逐字一致**：`generation_params` 是独立顶层字段，开关 `chapter_multiversion` 关闭时 `guard_generation_params` 直接返回空（连带忽略非法值），`write` 不追加指令块、不覆盖字数；新接口（group/fingerprint/drift）一律 404。
+6. **文风指纹确定性、零 LLM**：`novel_gen/pipeline/style_fingerprint.py` 只统计正式稿 HEAD；五个指标（平均句长/对话占比/段落中位长/功能词占比/比喻密度）纯正则+统计；`update_for_chapter` 章后按字数/段数加权合并全书并原子写 `style_fingerprint.json`，`drift` 读时算。
+7. **版本列表/选择/删除放宽 HEAD 前置校验**：多版候选在未选定前 HEAD 为空，原接口的「章节未生成 → 404」会挡住候选选择；改为「HEAD 为空且版本库为空」才 404。
+
+**踩坑 / 边界**
+- `ChapterWriter.write` 的「质检未过则保留旧稿」回退对候选不适用：候选本就不顶稿，若沿用会把旧 HEAD 当候选（内容相同被幂等丢弃、无法计费/选择），因此候选分支跳过该回退（合规拒绝仍不落库）。
+- `_generate_single_chapter` 仅在 gp 非空时传 `generation_params` kwarg，保持旧 mock writer/第三方 writer 签名兼容（`test_stop_semantics_no_partial_commit` 依赖）。
+- Windows `os.replace` 偶发 `WinError 5` 与本次无关；全量 P0 复跑即恢复。
+- 环境隔离：`DB_NAME=mozao_r39`、`DATA_DIR=D:\NovelData\wt-r39`、后端 8107 / 前端 5207，不碰主目录与 docker compose。
+
+**验收**：`tests/test_r39_multiversion.py` 10 条（指纹确定性/漂移、参数守卫与越界、开关关闭提示词逐字一致、3 版同 group 且字数 270–330/候选不顶稿/按实际字数计费、失败版回滚不计费、选定只结算一次且触发账本同步、新接口关闭 404）；相关回归 `test_chapter_versions / test_settle_per_version / test_agent_run_api / test_agent_run_guards / test_product_versions_api` 全绿；全量 `pytest -m p0` 167 passed（1 例 Windows 原子写瞬时失败，单跑恢复）。 逐章一致；记忆预览只读且命中设定；拒绝清单单写入口 + 提示词注入；账本损坏按 kind 降级）。相关回归 242 passed；全量 `1948 passed`（`mozao_r40` + `--basetemp=D:\pytest-r40-full`）；前端 `npm run build` 通过；`git diff origin/devtest -- requirements.txt Dockerfile` 为空，`git status` 无 `webapp/frontend/dist`。

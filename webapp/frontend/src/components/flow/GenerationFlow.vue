@@ -18,6 +18,10 @@
       </div>
     </header>
 
+    <div v-if="multiversion" class="gf-tip gf-r39-tip">
+      正文阶段可到「Agent → 章节写手」开启 2–3 版候选，并按段落功能 / 基调 / 视角 / 目标字数生成；
+      候选按各自实际字数计费，选定前不覆盖当前正文。
+    </div>
     <div v-if="!supported" class="gf-tip">扩写项目不使用分步确认流程</div>
     <div v-else-if="!flow" class="gf-empty">
       <span v-if="mode === 'stepwise'" class="gf-tip">新书默认分步：调研 → 大纲 → 世界观各阶段完成后停下等你确认，正文开跑前再确认一次。</span>
@@ -54,6 +58,8 @@ const props = defineProps({
   pid: { type: String, required: true },
   // 已有大纲时，分步流程从世界观继续；没有大纲才是「从调研开始」的入口
   hasOutline: { type: Boolean, default: false },
+  // R39：正文可控生成与多版并行开关（仅展示提示，参数在章节写手面板设置）
+  multiversion: { type: Boolean, default: false },
 })
 const emit = defineEmits(['changed', 'edit'])
 

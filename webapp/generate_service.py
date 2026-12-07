@@ -60,6 +60,7 @@ __all__ = [
     "get_agent_run",
     "guard_agent_product",
     "guard_balance",
+    "guard_generation_params",
     "guard_locked",
     "guard_params",
     "guard_skill_limits",
@@ -92,6 +93,8 @@ class AgentRunReq(BaseModel):
     allow_inconsistent: bool = False
     # R38：体裁模板 id（仅 architect.outline 生效；开关关闭时忽略，保持旧行为）
     outline_template: str = ""
+    # R39：正文可控生成参数（仅 writer.chapter；开关关闭时整段忽略，保持旧行为）
+    generation_params: dict = Field(default_factory=dict)
 
 
 # ---------- 全局紧急回退开关（评审 I-12：sys_config 全站生效，不做单项目灰度） ----------
@@ -216,6 +219,75 @@ def guard_outline_template(store: ProjectStore, agent: str, template_id: str) ->
     except outline_genre.TemplateError as exc:
         raise HTTPException(status_code=400, detail=f"体裁模板不可用：{exc}") from exc
     return tid
+
+
+_R39_FUNCTIONS = ("环境烘托", "心理活动", "对话交锋", "动作场面", "信息交代", "过渡")
+_R39_TONES = ("压抑", "平静", "紧张", "爆发", "温情", "荒诞")
+_R39_POVS = ("第一人称", "第三人称限知", "全知")
+
+
+def guard_generation_params(store: ProjectStore, agent: str, raw: dict | None) -> dict:
+    """R39 正文可控生成参数守卫（纯校验，不占槽/不计费）。
+
+    - 开关 `chapter_multiversion` 关闭：整段忽略（返回空 dict），保证旧行为逐字不变；
+    - 仅 writer.chapter 支持；多版（versions=2/3）只允许 scope=single；
+    - 未知键/枚举越界/字数越界/emphasis 超限 → 400，绝不静默改值。
+    """
+    if agent != "writer.chapter" or not isinstance(raw, dict) or not raw:
+        return {}
+    cfg = store.load_config()
+    try:
+        from .config_overrides import apply_global_overrides
+        apply_global_overrides(cfg)
+    except Exception:
+        logger.exception("读取全局开关失败，按项目配置判断 R39 多版开关")
+    if not bool(getattr(cfg, "chapter_multiversion", False)):
+        return {}
+
+    allowed = {"function", "tone", "pov", "target_chars", "versions", "emphasis"}
+    unknown = set(raw) - allowed
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"未知生成参数：{sorted(unknown)}")
+    out: dict = {}
+    for key, enums in (("function", _R39_FUNCTIONS), ("tone", _R39_TONES), ("pov", _R39_POVS)):
+        val = raw.get(key)
+        if val in (None, ""):
+            continue
+        if not isinstance(val, str) or val not in enums:
+            raise HTTPException(status_code=400,
+                                detail=f"参数 {key} 非法：{val!r}（可选：{'/'.join(enums)}）")
+        out[key] = val
+    tc = raw.get("target_chars")
+    if tc not in (None, ""):
+        try:
+            tc = int(tc)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="target_chars 必须为整数")
+        if tc < 100 or tc > 8000:
+            raise HTTPException(status_code=400, detail="target_chars 取值范围为 100–8000")
+        out["target_chars"] = tc
+    versions = raw.get("versions")
+    if versions not in (None, ""):
+        try:
+            versions = int(versions)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="versions 必须为整数")
+        if versions not in (1, 2, 3):
+            raise HTTPException(status_code=400, detail="versions 仅支持 1/2/3")
+        out["versions"] = versions
+    emphasis = raw.get("emphasis")
+    if emphasis not in (None, ""):
+        if not isinstance(emphasis, list):
+            raise HTTPException(status_code=400, detail="emphasis 必须为字符串数组")
+        cleaned = [str(x).strip() for x in emphasis if str(x).strip()]
+        if len(cleaned) > 4:
+            raise HTTPException(status_code=400, detail="emphasis 最多 4 项")
+        for item in cleaned:
+            if len(item) > 40:
+                raise HTTPException(status_code=400, detail="emphasis 每项不得超过 40 字")
+        if cleaned:
+            out["emphasis"] = cleaned
+    return out
 
 
 def guard_locked(store: ProjectStore, agent: str, params: dict) -> None:
@@ -389,12 +461,26 @@ def _estimated_price(agent: str, params: dict, store: ProjectStore, mode: str) -
         else:
             done = {c.no for c in store.list_chapters()}
             n = max(0, total - len(done))
-        target = int(getattr(cfg, "chapter_words", 3000) or 3000)
-        words = round(n * target * _estimate_factor(store, target))
+        gp = params.get("_generation_params") or {}
+        # R39：按用户目标字数与版本数预估（3 版=3 份实际生成字数分别计费）
+        target = int(gp.get("target_chars") or getattr(cfg, "chapter_words", 3000) or 3000)
+        versions = max(1, int(gp.get("versions") or 1))
+        # 指定目标字数时不再套用历史倍率（历史章可能是另一目标字数，会放大偏差）
+        factor = 1.0 if gp.get("target_chars") else _estimate_factor(store, target)
+        words = round(n * target * factor * versions)
     else:
         words = _EST_WORDS.get(agent, 2000)
     discount = db.project_discount(store.dir.name)
     return round_money(agent_price(price_for(words), discount))  # 统一高质量单价
+
+
+def _resolve_generation_params(store: ProjectStore, agent: str, raw: dict | None,
+                               params: dict) -> dict:
+    """校验 R39 参数并校验「多版仅单章」，返回可直接落 task.json 的规整副本。"""
+    gp = guard_generation_params(store, agent, raw)
+    if int(gp.get("versions") or 1) > 1 and params.get("scope") != "single":
+        raise HTTPException(status_code=400, detail="多版生成仅支持单章（scope=single）")
+    return gp
 
 
 def estimate_agent_price(store: ProjectStore, req: AgentRunReq, user: dict) -> dict:
@@ -408,8 +494,12 @@ def estimate_agent_price(store: ProjectStore, req: AgentRunReq, user: dict) -> d
     params = guard_params(req.agent, req.params)
     guard_outline_template(store, req.agent, req.outline_template)
     guard_chapter_range(store, req.agent, params)
+    gp = _resolve_generation_params(store, req.agent, req.generation_params, params)
+    if gp:
+        params["_generation_params"] = gp
     return {"agent": req.agent, "billing_mode": mode,
-            "estimated_price": _estimated_price(req.agent, params, store, mode)}
+            "estimated_price": _estimated_price(req.agent, params, store, mode),
+            "generation_params": gp}
 
 
 def _today_start_ts() -> float:
@@ -564,6 +654,10 @@ def start_agent_run(store: ProjectStore, req: AgentRunReq, user: dict,
         if tpl:
             # 随 params 落 task.json，任务重拾时模板仍然生效
             params["outline_template"] = tpl
+        gp = _resolve_generation_params(store, req.agent, req.generation_params, params)
+        if gp:
+            # 随 params 落 task.json，任务重拾时多版参数仍然生效
+            params["_generation_params"] = gp
         cfg0 = store.load_config()
         if str(getattr(cfg0, "supervisor_mode", "off")) in ("on", "shadow"):
             # R32 F2：非法 role↔agent↔node 入口 400，不静默改派；
@@ -1325,7 +1419,8 @@ def _exec_volume(store: ProjectStore, pipeline, params: dict, billing: dict,
 
 
 def _record_chapter_feedback(store: ProjectStore, no: int, results: list[dict],
-                             outputs: list[dict], entries: list[dict]) -> None:
+                             outputs: list[dict], entries: list[dict],
+                             group_id: str = "") -> None:
     """聚合一章的结算到账目 + 写一条章节反馈到 run 侧写 outputs（F1）。
 
     反馈语义：
@@ -1356,10 +1451,19 @@ def _record_chapter_feedback(store: ProjectStore, no: int, results: list[dict],
                if isinstance(h, dict) and h.get("v") is not None}
     quality = (history.get(latest) or {}).get("quality")
     kept = selected is not None and selected != latest
-    outputs.append({"kind": "chapter", "key": str(no), "v": latest, "no": no,
-                    "words": words, "quality": quality, "selected": selected,
-                    "kept_previous": bool(kept),
-                    "candidate_version": latest if kept else None})
+    item = {"kind": "chapter", "key": str(no), "v": latest, "no": no,
+            "words": words, "quality": quality, "selected": selected,
+            "kept_previous": bool(kept),
+            "candidate_version": latest if kept else None}
+    # R39：多版候选分组透出给 run 侧写，前端可据此打开版本组选择器
+    gid = group_id or str((history.get(latest) or {}).get("group_id") or "")
+    if gid:
+        item["group_id"] = gid
+        item["candidates"] = [
+            {"v": h.get("v"), "words": None, "group_id": h.get("group_id")}
+            for h in sorted(history.values(), key=lambda x: int(x.get("v") or 0))
+            if str(h.get("group_id") or "") == gid]
+    outputs.append(item)
 
 
 def _resolve_chapter_numbers(outline, params: dict, done: set) -> list[int]:
@@ -1384,9 +1488,107 @@ def _resolve_chapter_numbers(outline, params: dict, done: set) -> list[int]:
     return [n for n in range(1, total + 1) if n not in done]
 
 
+def _apply_chapter_target(pipeline, target: int) -> int | None:
+    """R39：临时把本章目标字数对齐 target_chars（返回原值供 finally 还原）。
+
+    生成线程内 pipeline.cfg 为本次 run 独占实例，顺序写多版时临时覆盖不会串版；
+    target_chars 缺省时不改，保证开关关闭/旧请求行为逐字一致。
+    """
+    if not isinstance(target, int) or target <= 0:
+        return None
+    try:
+        cfg = pipeline.chapter_writer.cfg
+        old = int(getattr(cfg, "chapter_words", 0) or 0)
+        cfg.chapter_words = int(target)
+        return old
+    except Exception:
+        logger.warning("设置本章目标字数失败（按原配置继续）: target=%s", target)
+        return None
+
+
+def _restore_chapter_target(pipeline, old: int | None) -> None:
+    if old is None:
+        return
+    try:
+        pipeline.chapter_writer.cfg.chapter_words = old
+    except Exception:
+        logger.warning("还原本章目标字数失败（下次从配置重新加载）", exc_info=True)
+
+
+def _rollback_versions(store, no: int, before: set[int]) -> None:
+    """回滚一次失败尝试新增的候选版本：失败版本不落库、不计费（P0 计费口径）。"""
+    rec = (store.load_chapter_versions() or {}).get(str(no)) or {}
+    added = [v for v in (rec.get("versions") or [])
+             if isinstance(v, int) and v not in before]
+    for v in added:
+        try:
+            store.delete_version(no, v)
+        except Exception:
+            logger.warning("失败候选版本回滚失败（保留但可能计费）: no=%d v=%d", no, v,
+                           exc_info=True)
+
+
+def _generate_multiversion(store, pipeline, outline, research, no: int, total: int,
+                           billing: dict, project_id: str, outputs: list, entries: list,
+                           gp: dict, unstable: list | None) -> list[dict]:
+    """R39 多版生成（顺序生成 2–3 版候选）：同一 group_id，候选不顶稿。
+
+    计费：所有完成版本在最后一次 settle_chapter_versions 统一按各自实际字数结算；
+    单版失败立即回滚该版新增版本（不计费），其余版本继续。
+    """
+    plan = outline.chapters[no - 1]
+    group_id = uuid.uuid4().hex[:12]
+    versions = max(2, min(3, int(gp.get("versions") or 3)))
+    target = int(gp.get("target_chars") or 0)
+    old_target = _apply_chapter_target(pipeline, target)
+    prev_all = settle_ledger.snapshot_chapter_versions(store, no)
+    done = 0
+    try:
+        for idx in range(versions):
+            before_i = settle_ledger.snapshot_chapter_versions(store, no)
+            try:
+                pipeline.chapter_writer.write(
+                    no, plan.title, plan.goal, research,
+                    is_final=(no == total),
+                    unstable_chapters=unstable or None,
+                    generation_params={**gp, "group_id": group_id})
+                done += 1
+            except Exception:
+                logger.exception("多版第 %d/%d 版生成失败（回滚且不计费）: project=%s no=%d",
+                                 idx + 1, versions, project_id, no)
+                _rollback_versions(store, no, before_i)
+    finally:
+        _restore_chapter_target(pipeline, old_target)
+    if done == 0:
+        raise HTTPException(status_code=502, detail="多版生成全部失败，请稍后重试")
+    results = settle_ledger.settle_chapter_versions(
+        store, no, prev_all, mode=billing["mode"], project_id=project_id)
+    _record_chapter_feedback(store, no, results, outputs, entries, group_id=group_id)
+    # 候选不顶稿：不推进正式稿的伏笔/人物/读者账本，也不重建档案索引；
+    # 选定后由既有版本选择链路（sync_after_rewrite）同步账本。
+    logger.info("多版生成完成: project=%s no=%d group=%s versions=%d settled=%d",
+                project_id, no, group_id, done, len(results))
+    return []
+
+
 def _generate_one_chapter(store, pipeline, outline, research, no: int, total: int,
                           billing: dict, project_id: str, outputs: list, entries: list,
-                          unstable: list | None = None, task_id: str = "") -> list[dict]:
+                          unstable: list | None = None, task_id: str = "",
+                          generation_params: dict | None = None) -> list[dict]:
+    """单章生成入口：多版走候选分支，单版保持原链路（可带可控参数并正常顶稿）。"""
+    gp = generation_params if isinstance(generation_params, dict) else {}
+    if int(gp.get("versions") or 1) > 1:
+        return _generate_multiversion(store, pipeline, outline, research, no, total,
+                                      billing, project_id, outputs, entries, gp, unstable)
+    return _generate_single_chapter(store, pipeline, outline, research, no, total,
+                                    billing, project_id, outputs, entries,
+                                    unstable=unstable, task_id=task_id, gp=gp)
+
+
+def _generate_single_chapter(store, pipeline, outline, research, no: int, total: int,
+                             billing: dict, project_id: str, outputs: list, entries: list,
+                             unstable: list | None = None, task_id: str = "",
+                             gp: dict | None = None) -> list[dict]:
     """单章生成：快照版本 → 写章 → 结算新增版本 → 回读反馈 → R30 交接判定。
 
     R30：章后记录快照步（输入基线/产出版本/模型/开关），再判交接与账本提案；
@@ -1395,10 +1597,18 @@ def _generate_one_chapter(store, pipeline, outline, research, no: int, total: in
     cfg = store.load_config()
     t0 = time.time()
     plan = outline.chapters[no - 1]
+    gp = gp or {}
+    target = int(gp.get("target_chars") or 0)
+    old_target = _apply_chapter_target(pipeline, target)
     prev = settle_ledger.snapshot_chapter_versions(store, no)
-    pipeline.chapter_writer.write(no, plan.title, plan.goal, research,
-                                  is_final=(no == total),
-                                  unstable_chapters=unstable or None)
+    write_kw = {"is_final": (no == total), "unstable_chapters": unstable or None}
+    # 开关关闭/无参数时不传新 kwarg，保持旧 writer/mock 签名兼容
+    if gp:
+        write_kw["generation_params"] = gp
+    try:
+        pipeline.chapter_writer.write(no, plan.title, plan.goal, research, **write_kw)
+    finally:
+        _restore_chapter_target(pipeline, old_target)
     # REQ-R10 D1：章后确定性入账（伏笔状态推进），失败降级不阻断写章/结算
     commit_chapter_account(store, store.load_config(), no)
     results = settle_ledger.settle_chapter_versions(store, no, prev,
@@ -1604,7 +1814,8 @@ def _exec_chapters(store: ProjectStore, pipeline, handle, params: dict, billing:
         created = _generate_one_chapter(store, pipeline, outline, research, no, total,
                                         billing, project_id, outputs, entries,
                                         unstable=unstable,
-                                        task_id=task_id if state_on else "")
+                                        task_id=task_id if state_on else "",
+                                        generation_params=params.get("_generation_params") or None)
         written.add(no)
         _record_role_invocations(store, no, task_id)
         _update_task_progress(store, chapters_total=total,

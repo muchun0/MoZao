@@ -153,7 +153,8 @@ class VersionedProduct:
                quality: Optional[dict] = None, promote: bool = True,
                run_id: str = "", upstream: Optional[dict] = None,
                auto_select_best: bool = True, limit: Optional[int] = None,
-               label: str = "", ts: Optional[int] = None) -> Optional[int]:
+               label: str = "", ts: Optional[int] = None,
+               group_id: str = "", emphasis: Optional[list] = None) -> Optional[int]:
         """内容与 HEAD 相同 → None（幂等）；否则追加 v{next} 并返回版本号。
 
         - 存量无索引但有 HEAD：旧 HEAD 存档为 v1(legacy)，新内容为 v2（§3.5）。
@@ -165,6 +166,9 @@ class VersionedProduct:
         - `source="user"` / `source="inline"`：置 `user_managed=True`，此后 auto_select_best 不覆盖。
         - `run_id`：缺省取 `store.current_run()`（无 run 上下文降级为空串）。
         - `upstream`：默认 None = 自动读取当前 outline/world selected 版本号。
+        - `group_id` / `emphasis`：R39 多版并行——同一次请求生成的候选版本共用
+          group_id（写进既有 history，不新增第二份版本索引）；emphasis 记录本次
+          生成使用的额外指令，供版本弹窗展示与审计。
         """
         key = self.spec.norm_key(key)
         with _project_lock(self.store.dir):
@@ -174,7 +178,8 @@ class VersionedProduct:
             return self._commit_new(key, content, head=head, source=source, quality=quality,
                                     promote=promote, run_id=run_id, upstream=upstream,
                                     auto_select_best=auto_select_best, limit=limit,
-                                    label=label, ts=ts)
+                                    label=label, ts=ts, group_id=group_id,
+                                    emphasis=emphasis)
 
     def commit_head(self, key, *, source: str = "ai", run_id: str = "",
                     upstream: Optional[dict] = None, limit: Optional[int] = None) -> Optional[int]:
@@ -206,7 +211,8 @@ class VersionedProduct:
                     source: str, quality: Optional[dict], promote: bool,
                     run_id: str, upstream: Optional[dict], auto_select_best: bool,
                     limit: Optional[int], head_already_on_disk: bool = False,
-                    label: str = "", ts: Optional[int] = None) -> int:
+                    label: str = "", ts: Optional[int] = None,
+                    group_id: str = "", emphasis: Optional[list] = None) -> int:
         """追加一个新版本（调用方已持锁、已判幂等）。`head` 为提交前的旧 HEAD（None=无或 HEAD 即新内容）。"""
         index = self._load_index()
         rec = self._rec(index, key)
@@ -233,6 +239,11 @@ class VersionedProduct:
         }
         if label:
             entry["label"] = str(label)
+        # R39：候选版本分组（同一次请求的多版共用），复用既有 history，不另建索引
+        if group_id:
+            entry["group_id"] = str(group_id)
+        if emphasis:
+            entry["emphasis"] = [str(x) for x in emphasis if str(x).strip()][:4]
         run_id = self._resolve_run_id(run_id)
         if run_id:
             entry["run_id"] = run_id
@@ -383,6 +394,10 @@ class VersionedProduct:
                     item["run_id"] = h["run_id"]
                 if h.get("label"):
                     item["label"] = h["label"]
+                if h.get("group_id"):
+                    item["group_id"] = str(h["group_id"])
+                if isinstance(h.get("emphasis"), list) and h["emphasis"]:
+                    item["emphasis"] = list(h["emphasis"])
                 if isinstance(h.get("upstream"), dict):
                     item["upstream"] = h["upstream"]
                 out.append(item)

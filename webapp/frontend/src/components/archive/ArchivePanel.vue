@@ -121,7 +121,15 @@
           <el-input v-model="importForm.text" type="textarea" :rows="4"
                     placeholder="也可直接粘贴素材文本" />
         </el-form-item>
-        <el-form-item label="来源类型">
+        <el-form-item v-if="sourceRegistry" label="来源类型（必填）">
+          <el-select v-model="importForm.source_type">
+            <el-option label="原创" value="original" />
+            <el-option label="公开资料" value="public" />
+            <el-option label="授权" value="licensed" />
+            <el-option label="拆书参考" value="teardown" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-else label="来源类型">
           <el-select v-model="importForm.source_type">
             <el-option label="文件" value="file" />
             <el-option label="链接" value="url" />
@@ -132,6 +140,14 @@
         <el-form-item label="来源引用">
           <el-input v-model="importForm.source_ref" placeholder="URL / 书名 / 文件名" />
         </el-form-item>
+        <template v-if="sourceRegistry">
+          <el-form-item label="来源链接">
+            <el-input v-model="importForm.source_url" placeholder="https://…（公开资料建议填写）" />
+          </el-form-item>
+          <el-form-item label="授权说明">
+            <el-input v-model="importForm.license_note" placeholder="授权范围 / 许可协议（可选）" />
+          </el-form-item>
+        </template>
         <el-form-item label="备注"><el-input v-model="importForm.source_note" /></el-form-item>
       </el-form>
       <div class="ap-import-actions">
@@ -139,15 +155,25 @@
       </div>
 
       <div class="ap-materials">
-        <h4>已导入素材</h4>
-        <el-empty v-if="!materials.length" description="暂无素材" :image-size="60" />
-        <div v-for="m in materials" :key="m.mid" class="ap-material">
+        <div class="ap-materials-head">
+          <h4>已导入素材</h4>
+          <el-checkbox v-if="sourceRegistry" v-model="onlyMissingSource" size="small">
+            仅看未填来源（{{ missingSourceCount }}）
+          </el-checkbox>
+        </div>
+        <el-empty v-if="!filteredMaterials.length" description="暂无素材" :image-size="60" />
+        <div v-for="m in filteredMaterials" :key="m.mid" class="ap-material">
           <div class="ap-material-main">
             <b>{{ m.title }}</b>
-            <span class="ap-muted">{{ srcLabel(m.source) }}</span>
+            <span class="ap-muted">{{ srcLabel(m) }}</span>
             <el-tag v-if="m.risk && m.risk.length" type="danger" size="small" effect="plain">
               风险 {{ m.risk.length }}
             </el-tag>
+            <el-tag v-if="sourceRegistry && m.source_missing" type="danger" size="small" effect="dark">
+              未填来源
+            </el-tag>
+            <a v-if="m.source_url" :href="m.source_url" target="_blank" rel="noopener"
+               class="ap-source-link">出处</a>
           </div>
           <div class="ap-material-actions">
             <el-button size="small" @click="adopt(m)" :disabled="!((m.candidates || []).length)">
@@ -196,6 +222,13 @@ const activeGroup = ref(ALL)
 const groups = ref([])
 const version = ref('')
 const materials = ref([])
+const sourceRegistry = ref(false)
+const onlyMissingSource = ref(false)
+
+const missingSourceCount = computed(
+  () => materials.value.filter((m) => m.source_missing).length)
+const filteredMaterials = computed(
+  () => (onlyMissingSource.value ? materials.value.filter((m) => m.source_missing) : materials.value))
 
 const allItems = computed(() => groups.value.flatMap((g) => g.items || []))
 const visibleItems = computed(() => {
@@ -216,7 +249,10 @@ const form = reactive({ kind: 'character', name: '', desc: '', aliasText: '', ei
 
 const importVisible = ref(false)
 const uploadFiles = ref([])
-const importForm = reactive({ text: '', source_type: 'file', source_ref: '', source_note: '' })
+const importForm = reactive({
+  text: '', source_type: 'file', source_ref: '', source_note: '',
+  source_url: '', license_note: '',
+})
 
 function editable(kind) {
   return Object.prototype.hasOwnProperty.call(DESC_FIELD, kind)
@@ -228,7 +264,16 @@ function fmtCh(row) {
   return `${a} / ${b}`
 }
 
-function srcLabel(source) {
+function srcLabel(input) {
+  // 素材行（含 mid）优先展示 R43 来源类型；档案行仍传 source 对象
+  if (input && typeof input === 'object' && Object.prototype.hasOwnProperty.call(input, 'mid')) {
+    if (input.source_type) {
+      const label = { original: '原创', public: '公开资料', licensed: '授权', teardown: '拆书参考' }[input.source_type]
+      return `来源：${label || input.source_type}${input.source_note ? `（${input.source_note}）` : ''}`
+    }
+    if (sourceRegistry.value) return '未填来源'
+  }
+  const source = input
   if (!source) return '未标来源'
   if (source.ref && source.type === 'url') return source.ref
   if (source.ref) return `${source.type || '文件'}：${source.ref}`
@@ -260,8 +305,10 @@ async function loadMaterialList() {
   try {
     const data = await listMaterials(props.pid)
     materials.value = data.items || []
+    sourceRegistry.value = !!data.source_registry
   } catch (e) {
     materials.value = []
+    sourceRegistry.value = false
   }
 }
 
@@ -366,9 +413,13 @@ async function doExport(fmt) {
   }
 }
 
-function openImport() {
+async function openImport() {
   importVisible.value = true
-  loadMaterialList()
+  await loadMaterialList()
+  // R43：来源登记开启时默认「原创」，避免用户漏填必填项
+  if (sourceRegistry.value && !['original', 'public', 'licensed', 'teardown'].includes(importForm.source_type)) {
+    importForm.source_type = 'original'
+  }
 }
 
 function onFileChange(file, fileList) {
@@ -391,6 +442,8 @@ async function submitImport() {
     fd.append('source_type', importForm.source_type)
     fd.append('source_ref', importForm.source_ref)
     fd.append('source_note', importForm.source_note)
+    fd.append('source_url', importForm.source_url || '')
+    fd.append('license_note', importForm.license_note || '')
     const data = await importMaterial(props.pid, fd)
     ElMessage.success(`已导入 ${data.count} 份素材`)
     importForm.text = ''
@@ -443,6 +496,8 @@ loadList()
 .ap-upload-tip { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .ap-import-actions { margin: 4px 0 12px; }
 .ap-materials h4 { margin: 8px 0; }
+.ap-materials-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ap-source-link { font-size: 12px; color: var(--indigo, #3a4a8a); }
 .ap-material {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 0; border-top: 1px solid var(--line, #eee);

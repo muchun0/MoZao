@@ -107,6 +107,8 @@ def import_project_materials(project_id: str, files: list[UploadFile] = File(def
                              source_type: str = Form(default="manual"),
                              source_ref: str = Form(default=""),
                              source_note: str = Form(default=""),
+                             source_url: str = Form(default=""),
+                             license_note: str = Form(default=""),
                              user: dict = Depends(_require_user)):
     """FR-4：导入素材（.txt/.md/.docx ≤2MB 或粘贴文本），登记来源 + 风险排查。"""
     store = _open(project_id, user)
@@ -114,7 +116,8 @@ def import_project_materials(project_id: str, files: list[UploadFile] = File(def
     for f in files or []:
         uploaded.append((f.filename or "", f.file.read()))
     return svc.import_materials(store, uploaded, text=text, source_type=source_type,
-                                source_ref=source_ref, source_note=source_note)
+                                source_ref=source_ref, source_note=source_note,
+                                source_url=source_url, license_note=license_note)
 
 
 @app.get("/api/projects/{project_id}/materials/{mid}")

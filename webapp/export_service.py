@@ -292,11 +292,21 @@ def export_bundle(user: dict, store, payload: dict) -> dict:
     outline = store.load_outline()
     intro = (outline.intro if outline and outline.intro else "") or cfg.premise
     book_version = _book_version(store, chapters)
+    # R43：可选来源清单（source_registry 关闭时忽略该参数，保持既有导出行为）
+    sources_md = ""
+    if payload.get("include_sources"):
+        try:
+            from . import privacy_service
+            if privacy_service.source_enabled(store):
+                sources_md = privacy_service.sources_markdown(store)
+        except Exception:
+            logger.exception("来源清单生成失败（导出继续，不附清单）: project=%s",
+                             store.project_id)
     try:
         built = bundle_lib.build_bundle(
             store, preset, norm_formats,
             cover_path=_cover_path(store), intro=intro, genre=cfg.genre,
-            version=book_version,
+            version=book_version, sources_markdown=sources_md,
         )
     except bundle_lib.PackError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -323,6 +333,7 @@ def export_bundle(user: dict, store, payload: dict) -> dict:
         },
         "missing_cover": built.get("missing_cover", False),
         "entries": len(built["entries"]),
+        "sources": bool(sources_md),
     }
     _append_export_record(store, record)
     return {"filename": built["filename"], "data": built["data"], "record": record}

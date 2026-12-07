@@ -38,6 +38,7 @@ E_QUOTA_EXCEEDED = "QUOTA_EXCEEDED"        # 余额/配额不足
 E_API_ERROR = "API_ERROR"                  # 其它厂商错误
 E_JSON_PARSE_FAILED = "JSON_PARSE_FAILED"  # 输出无法解析为 JSON
 E_CONFIG_INVALID = "CONFIG_INVALID"        # 配置本身不合法（缺 base_url 等）
+E_REDACTION_FAILED = "REDACTION_FAILED"    # R43：提示词脱敏失败（安全路径，禁止原文直送）
 
 
 class LLMError(Exception):

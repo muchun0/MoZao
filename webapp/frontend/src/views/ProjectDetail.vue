@@ -31,6 +31,9 @@
           <span><el-button disabled>导出 ▾</el-button></span>
         </el-tooltip>
         <span v-if="chapters.length" class="pd-export-hint">TXT / Markdown 直接由已保存正文生成，不消耗模型</span>
+        <PrivacySettingsDialog v-if="project?.features?.prompt_redaction || project?.features?.source_registry"
+                               :pid="pid" :redaction-enabled="!!project?.features?.prompt_redaction"
+                               :sources-enabled="!!project?.features?.source_registry" />
       </div>
     </header>
 
@@ -281,7 +284,8 @@
         </section>
         <!-- R42 发布导出与复盘：版式预设 / 导出前检查 / 发布包 / CSV 复盘（开关控制入口） -->
         <section v-if="visited.export && (exportPreset || exportReview)" v-show="tab === 'export'">
-          <ExportPanel :pid="pid" :preset-enabled="exportPreset" :review-enabled="exportReview" />
+          <ExportPanel :pid="pid" :preset-enabled="exportPreset" :review-enabled="exportReview"
+                       :sources-enabled="!!project?.features?.source_registry" />
         </section>
       </main>
     </div>
@@ -372,6 +376,7 @@ import ConsistencyPanel from '../components/consistency/ConsistencyPanel.vue'
 import ArchivePanel from '../components/archive/ArchivePanel.vue'
 import AssetPanel from '../components/asset/AssetPanel.vue'
 import ExportPanel from '../components/export/ExportPanel.vue'
+import PrivacySettingsDialog from '../components/PrivacySettingsDialog.vue'
 import FactsTimelinePanel from '../components/facts/FactsTimelinePanel.vue'
 import StateGraphPanel from '../components/facts/StateGraphPanel.vue'
 import VersionDialog from '../components/VersionDialog.vue'

@@ -115,6 +115,15 @@ def _build_llm(store, cfg, user_id: int, byok: dict | None, mode_src: str):
     issues = validate_llm_config(cfg.llm)
     if issues:
         raise HTTPException(status_code=400, detail="模型配置不可用：" + "；".join(issues))
+    # R43：小墨AI 同样走 LLM 唯一出口（开关关闭时无包装，行为不变）
+    try:
+        from ..privacy_service import apply_to_llm_config
+        apply_to_llm_config(store, cfg)
+    except Exception:
+        logger.exception("小墨AI 隐私脱敏配置注入失败: project=%s", store.project_id)
+        cfg.llm.redact_level = "contact" if bool(getattr(cfg, "prompt_redaction", False)) else ""
+        cfg.llm.redact_whitelist = []
+        cfg.llm.redact_terms = []
     llm = create_llm(cfg.llm)
     try:
         from ..db.traces import MysqlTraceSink

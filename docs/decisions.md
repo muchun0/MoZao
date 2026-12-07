@@ -786,3 +786,21 @@
 
 **验收**：P0（`test_settle`/`test_encrypt`）+ 受影响用例 29 passed；全量 1887 passed / 12 failed，其中 10 个在未改动 `origin/devtest` 基线上同样失败（admin 种子缺失、skills 种子缺失、`state_views` 既有断言），另 2 个为 Windows `os.replace` 文件锁瞬时错误（基线单跑同样复现），无新增基线下降。三张新表在 `mozao_r34` 建表成功且重复执行幂等。
 
+## 2026-12-07 R35 选题方案与价值验证（feat/r35-topic-solution）
+
+**决策**
+1. **选题数据源用 `book_teardown` 而非 `teardown_material.txt`**：选题发生在建书前，项目目录尚不存在；直接按 `genre` 查拆书库取同题材样本（不可用时按无样本降级），不为选题单独造项目壳。建书后调研仍沿用既有 `teardown_material.txt` 回流，两条链路互不影响。
+2. **propose/validate 不计费**：两者只产生创意与判断，不产生正文；仅加 `TOPIC_DAILY_LIMIT`（默认 20 次/日/用户，环境变量 `MOZAO_TOPIC_DAILY_LIMIT` 可调）防刷。计费仍只发生在建书后的实际生成字数。
+3. **落地建书复用 `POST /api/projects` 逻辑**：`core_topic.create_project` 延迟导入并直接调用 `routers.projects_base.create_project`，方案卡映射为 `ProjectCreateReq`（题材、梗概、核心冲突+开篇钩子、受众/差异化进 `custom_prompt`），作者可用 `overrides` 覆盖任意建书字段；不复制一套建书代码。
+4. **重复提交只建一个项目**：`topic_proposals.status` 的 `draft→used` 原子更新（`WHERE status='draft'`）+ `project_id` 回指是跨进程唯一性兜底；进程内再按 proposal_id 加锁，避免并发请求先各建一个再回滚。回滚路径删除归属记录与项目目录并留日志。
+5. **开关关闭时逐字回退**：所有 `/api/topics/*` 在 `topic_solution=False` 时统一 404；建书链路未改任何既有分支。前端探测列表接口 404 即隐藏选题入口，原空表单行为不变。
+6. **差异化判重按 TECH 口径**：卡片标题+梗概+核心冲突做字符二元组 Jaccard 与最长公共子串双指标，超阈值标记 `similarity_flag` 并补生成一张（与“数量不足重试”共用至多 1 次补生成额度，全程最多 2 次 LLM 调用）。
+7. **无样本显式降级**：拆书库无同题材样本时，可行性结果强制 `market=None`、`sources=[]`，所有判断进 `inference_flags`；模型不可用也不报错，返回空推断结构。有样本时把样本标题兜底并入 `sources`，保证每条判断可溯源。
+
+**踩坑 / 边界**
+- `topic_proposals` 建表时无 `project_id`，通过 `db/topics.py::_ensure_topic_project_id` 幂等 `ALTER` 补列；新库由 `base.py` DDL 直接带上。
+- `created_at/updated_at` 用数据库 `CURRENT_TIMESTAMP`/`NOW()`，避免把 epoch 浮点写入 `DATETIME`。
+- 越权与不存在分开：方案存在但非本人 → 403；方案不存在 → 404。`used` 后 `expand/validate` 只读语义由 `status` 校验返回 409。
+- MockClient 新增 `选题方案卡·propose/expand/validate` 三个精确标记分支，仅用于离线冒烟；真实提示词不含该标记时行为不变。
+
+**验收**：新增 `tests/test_topic_solution.py` 18 条（P0 覆盖归属 403、propose 不计费/限频、重复与并发 create-project 只建一个、开关关闭 404 且先于鉴权、无样本降级；P1 覆盖字段校验/判重/单卡重生成/有样本溯源/DB 幂等）。`pytest -m p0` 156 passed；全量 1907 passed / 9 failed，失败项均为基线同样存在的环境问题（skills/state_graph 种子缺失、Windows `os.replace` 文件锁瞬时错误），未改动 `origin/devtest` 基线单跑为 1892 passed / 7 failed，无新增基线下降。Mock 端到端冒烟跑通「一句想法→propose→expand→validate→create-project→调研启动」。

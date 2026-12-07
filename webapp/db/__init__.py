@@ -23,6 +23,7 @@ from .projects import *  # noqa: F401,F403
 from .skills import *  # noqa: F401,F403
 from .style_roles import *  # noqa: F401,F403
 from .teardowns import *  # noqa: F401,F403
+from .topics import *  # noqa: F401,F403
 from .assistant import *  # noqa: F401,F403
 from .assistant_billing import *  # noqa: F401,F403
 from .traces import *  # noqa: F401,F403

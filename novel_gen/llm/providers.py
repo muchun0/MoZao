@@ -401,6 +401,12 @@ class MockClient(LLMClient):
             time.sleep(self._delay)
         # 按「各阶段独有的精确标记」路由，避免关键词互相包含导致误判
         # （例：大纲提示词里也含“调研报告”字样，故不能用“调研”这类宽泛词）
+        if "选题方案卡·propose" in user:
+            return _MOCK_TOPIC_PROPOSE
+        if "选题方案卡·expand" in user:
+            return _MOCK_TOPIC_EXPAND
+        if "选题方案卡·validate" in user:
+            return _MOCK_TOPIC_VALIDATE
         if "【本章】" in user or "【单章字数】" in user:
             return _MOCK_CHAPTER
         if "world_view" in user and "characters" in user:
@@ -470,3 +476,44 @@ _MOCK_CHAPTER = """这一夜，昆仑之巅风雪如刀。少年林夜跪在断�
 【摘要】林夜在昆仑之巅觉醒上古剑魂，决定下山入世。"""
 
 _MOCK_GENERIC = """（Mock 占位文本：本输出来自本地假模型，用于离线测试。请配置真实 API Key 后使用。）"""
+
+# R35 选题方案：离线冒烟用固定卡片（字段齐全、四张立意不同）
+_MOCK_TOPIC_PROPOSE = """{
+  "genre": "玄幻",
+  "audience": "男频读者",
+  "cards": [
+    {"title": "剑魄归墟", "logline": "被逐出师门的少年发现自己是上古剑魄的容器。",
+     "core_conflict": "他必须用仇人的剑法救下仇人，才能阻止剑魄吞噬自己的神智。",
+     "highlights": ["反套路拜师", "剑修体系"], "audience": "男频热血读者",
+     "differentiation": "把复仇目标变成必须保护的人", "opening_hook": "刑场上，他亲手斩断了自己的佩剑。"},
+    {"title": "边关粮仓", "logline": "废太子在边关靠一座粮仓养出十万铁骑。",
+     "core_conflict": "朝廷要他交出兵权，而他必须保住边关百姓的口粮。",
+     "highlights": ["种田流", "权谋"], "audience": "男频历史权谋读者",
+     "differentiation": "以粮为兵，用后勤打败庙堂", "opening_hook": "圣旨到边关那天，粮仓恰好烧了。"},
+    {"title": "系统逼我当反派", "logline": "系统要求主角每章坑一个反派才能续命。",
+     "core_conflict": "越坑反派越被正道追杀，他必须在恶名与性命之间走钢丝。",
+     "highlights": ["轻松向", "反套路"], "audience": "男频轻松爽文读者",
+     "differentiation": "主角靠背锅反向崛起", "opening_hook": "系统提示：恭喜你成为本季度最大反派。"},
+    {"title": "女将军回京", "logline": "女将军重生回到灭门当夜，只剩三个时辰。",
+     "core_conflict": "她要救下全家，就必须亲手揭发父亲通敌的假证据。",
+     "highlights": ["重生复仇", "宅斗"], "audience": "女频古言读者",
+     "differentiation": "以军功反打宅斗", "opening_hook": "她睁开眼，闻到了十年前那场大火的焦味。"}
+  ]
+}"""
+
+_MOCK_TOPIC_EXPAND = """{
+  "card": {"title": "深海邮差", "logline": "末世里唯一能穿越辐射海送信的人。",
+    "core_conflict": "每送达一封信，他都会失去一段最珍贵的记忆。",
+    "highlights": ["末世公路", "情感代价"], "audience": "男频末世文读者",
+    "differentiation": "把送信写成一场记忆交易", "opening_hook": "信封上写着收件人：三年前的自己。"}
+}"""
+
+_MOCK_TOPIC_VALIDATE = """{
+  "market": "同题材已有若干爆款，集中在升级流与反套路两类。",
+  "saturation": "中：同质化较高，但差异化切入仍有空间。",
+  "strengths": ["设定有辨识度", "开篇钩子强"],
+  "blind_spots": ["中段容易重复打脸", "配角动机单薄"],
+  "angle": "从反派视角切入，把复仇写成互相救赎。",
+  "sources": [{"title": "示例爆款", "note": "可借鉴强开局与章末钩子"}],
+  "inference_flags": []
+}"""

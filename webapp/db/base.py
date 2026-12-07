@@ -434,6 +434,7 @@ _TOPIC_PROPOSALS = """CREATE TABLE IF NOT EXISTS topic_proposals (
     audience VARCHAR(64) NOT NULL DEFAULT '',
     cards JSON NULL,
     status VARCHAR(16) NOT NULL DEFAULT 'draft',
+    project_id VARCHAR(200) NOT NULL DEFAULT '',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     KEY idx_tp_user (user_id),
@@ -495,11 +496,13 @@ def init_schema() -> None:
     """
     # 延迟导入：避免 base <-> 业务子模块的循环依赖
     from .teardowns import _ensure_teardown_user_id
+    from .topics import _ensure_topic_project_id
     from .users import _make_invite_code
 
     with _connect() as conn:
         _run_schema_ddl(conn)
         _ensure_teardown_user_id()
+        _ensure_topic_project_id()
         cols = _column_names(conn, "users")
         _migrate_user_columns(conn, cols)
         _migrate_skill_columns(conn)

@@ -41,7 +41,7 @@ from .routers import (system, auth, me, skills, admin, style_roles, teardowns,
                       # R34 批次 0：R35–R43 空路由占位（本批次不注册任何路由，
                       # 后续各功能会话只改自己那个文件，避免反复撞 server.py）
                       topics, projects_polish, projects_archive, outline_lint,
-                      projects_export, assets)  # noqa: F401  触发路由注册
+                      projects_export, assets, privacy)  # noqa: F401  触发路由注册
 
 # ---------- 静态前端（同源部署时） ----------
 class _NoCacheStaticFiles(StaticFiles):

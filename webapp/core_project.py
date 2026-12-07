@@ -242,6 +242,16 @@ def _open_pipeline(store: ProjectStore, trace_id: str = "") -> NovelPipeline:
         apply_guard_env_overrides(cfg.agent_guard)
     except Exception:
         pass
+    # R43：项目隐私配置注入 LLM 运行期字段（开关关闭时清零，请求体逐字符一致）
+    try:
+        from .privacy_service import apply_to_llm_config
+        apply_to_llm_config(store, cfg)
+    except Exception:
+        # 安全路径：开关开启但配置读取失败时按保守档位脱敏（不静默放行原文）
+        logger.exception("隐私脱敏配置注入失败: project=%s", store.project_id)
+        cfg.llm.redact_level = "contact" if bool(getattr(cfg, "prompt_redaction", False)) else ""
+        cfg.llm.redact_whitelist = []
+        cfg.llm.redact_terms = []
     llm = create_llm(cfg.llm)
     # 模块1：注入全链路 trace（MySQL sink 自身吞异常；任何失败不影响生成）
     from novel_gen.pipeline.trace import TraceRecorder

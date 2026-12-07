@@ -378,6 +378,10 @@ class LLMConfig:
     headers: dict = field(default_factory=dict)      # 自定义请求头（网关/代理鉴权用）
     timeout: float = 180.0          # 单次响应超时（质检场景可克隆为更短）
     max_retries: int = 3            # SDK 重试次数（0=不重试）
+    # ---- R43 提示词脱敏（运行期注入，不落盘：隐私配置唯一存放在 projects/{id}/privacy.json）----
+    redact_level: str = ""                          # off/contact/full；空=不包装（请求体逐字符一致）
+    redact_whitelist: list = field(default_factory=list)  # 主角/虚构名白名单，参与脱敏豁免
+    redact_terms: list = field(default_factory=list)      # 真实人名/机构名词表（full 档）
 
 
 @dataclass

@@ -16,6 +16,9 @@
       </div>
 
       <div class="ep-actions">
+        <el-checkbox v-if="sourcesEnabled" v-model="includeSources" size="small">
+          附带来源清单（公开资料/授权/拆书参考）
+        </el-checkbox>
         <el-button size="small" :loading="checking" @click="doCheck">导出前检查</el-button>
         <el-button size="small" type="primary" :loading="exporting" @click="doExport">生成发布包（四格式）</el-button>
       </div>
@@ -102,7 +105,9 @@ const props = defineProps({
   pid: { type: String, required: true },
   presetEnabled: { type: Boolean, default: false },
   reviewEnabled: { type: Boolean, default: false },
+  sourcesEnabled: { type: Boolean, default: false },
 })
+const includeSources = ref(false)
 
 const TYPE_LABEL = {
   compliance: '敏感词', empty: '空章', wordcount: '字数异常',
@@ -171,7 +176,10 @@ async function doExport() {
     if (remaining) {
       await ElMessageBox.confirm(`仍有 ${remaining} 项未忽略的问题，确定继续生成发布包？`, '继续导出', { type: 'warning' })
     }
-    const blob = await exportBundle(props.pid, { preset_id: presetId.value, ignored: ignored.value })
+    const blob = await exportBundle(props.pid, {
+      preset_id: presetId.value, ignored: ignored.value,
+      include_sources: props.sourcesEnabled && includeSources.value,
+    })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url

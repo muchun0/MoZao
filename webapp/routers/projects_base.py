@@ -311,6 +311,9 @@ def project_detail(project_id: str, user: dict = Depends(_require_user)):
             # R42 发布导出增强与复盘：预设面板 / 复盘入口随项目开关显示
             "export_preset": bool(getattr(cfg, "export_preset", False)),
             "export_review": bool(getattr(cfg, "export_review", False)),
+            # R43 隐私脱敏与来源合规：入口随项目开关显示
+            "prompt_redaction": bool(getattr(cfg, "prompt_redaction", False)),
+            "source_registry": bool(getattr(cfg, "source_registry", False)),
         },
         "state": state.to_dict(),
         "task_id": task_snap.get("task_id", ""),

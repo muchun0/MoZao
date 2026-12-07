@@ -30,6 +30,9 @@
         </el-select>
       </el-form-item>
     </el-form>
+    <div class="llm-privacy-link">
+      <el-button link type="primary" @click="openTerms">数据用途与隐私声明</el-button>
+    </div>
     <el-alert v-if="testResult" :type="testResult.ok ? 'success' : 'error'"
               :closable="true" style="margin-top: 8px" @close="testResult = null">
       <template v-if="testResult.ok">
@@ -46,12 +49,18 @@
       <el-button type="primary" :loading="saving" @click="onSave">保存</el-button>
     </template>
   </el-dialog>
+
+  <el-dialog v-model="termsVisible" title="数据用途与隐私声明" width="680px" append-to-body>
+    <div v-if="terms.version" class="llm-terms-version">版本：{{ terms.version }}</div>
+    <pre class="llm-terms">{{ terms.content }}</pre>
+  </el-dialog>
 </template>
 
 <script setup>
 import { ref, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getMyLlm, saveMyLlm, testMyLlm } from '../api/project'
+import { getPrivacyTerms } from '../api/privacy'
 
 // 兜底列表：接口未返回 providers 时仍可用（含火山方舟 Ark 接入点）
 const FALLBACK_PROVIDERS = [
@@ -93,6 +102,19 @@ const visible = ref(false)
 const saving = ref(false)
 const testing = ref(false)
 const testResult = ref(null)
+const termsVisible = ref(false)
+const terms = ref({ version: '', content: '' })
+
+// R43：设置区提供数据用途声明入口（开关关闭时接口 404，给出明确提示）
+async function openTerms() {
+  try {
+    const r = await getPrivacyTerms('')
+    terms.value = { version: r.version || '', content: r.content || '' }
+    termsVisible.value = true
+  } catch (e) {
+    ElMessage.warning(e?.response?.data?.detail || '数据用途声明暂不可用')
+  }
+}
 const providers = ref(FALLBACK_PROVIDERS)
 const form = ref({ provider: 'deepseek', api_key: '', base_url: '', model: '', thinking: 'auto' })
 
@@ -145,4 +167,16 @@ async function onSave() {
 <style scoped>
 .llm-providers { display: flex; flex-wrap: wrap; gap: 6px; }
 .llm-providers :deep(.el-radio) { margin-right: 0; }
+.llm-privacy-link { margin-top: -8px; }
+.llm-terms-version { color: var(--muted, #888); margin-bottom: 8px; }
+.llm-terms {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 480px;
+  overflow: auto;
+  font-size: 13px;
+  background: var(--indigo-soft, #f3f4f8);
+  padding: 12px;
+  border-radius: 6px;
+}
 </style>

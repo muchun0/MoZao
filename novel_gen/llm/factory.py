@@ -9,6 +9,23 @@ from ..config import LLMConfig, _apply_provider_defaults, validate_llm_config
 from .base import E_CONFIG_INVALID, LLMClient, LLMError
 from .capabilities import is_mock
 from .providers import MockClient, OpenAICompatibleClient
+from .redact import RedactPolicy, RedactingClient
+
+
+def _wrap_redaction(client: LLMClient, llm_cfg: LLMConfig) -> LLMClient:
+    """R43：开关开启且档位非 off 时，用唯一出口包装层包住真实客户端。
+
+    档位由 webapp 从项目 privacy.json 注入 LLMConfig（运行期字段，不落盘）；
+    关闭/空档位直接返回原实例，保证请求体与改造前逐字符一致。
+    """
+    policy = RedactPolicy.build(
+        getattr(llm_cfg, "redact_level", ""),
+        getattr(llm_cfg, "redact_whitelist", None),
+        getattr(llm_cfg, "redact_terms", None),
+    )
+    if policy.level == "off":
+        return client
+    return RedactingClient(client, policy)
 
 
 def create_llm(llm_cfg: LLMConfig) -> LLMClient:
@@ -25,8 +42,11 @@ def create_llm(llm_cfg: LLMConfig) -> LLMClient:
                          "base_url": llm_cfg.base_url},
         )
     if is_mock(llm_cfg.provider):
-        return MockClient(temperature=llm_cfg.temperature, max_tokens=llm_cfg.max_tokens)
-    return OpenAICompatibleClient(
+        return _wrap_redaction(
+            MockClient(temperature=llm_cfg.temperature, max_tokens=llm_cfg.max_tokens),
+            llm_cfg,
+        )
+    client = OpenAICompatibleClient(
         provider=llm_cfg.provider,
         model=llm_cfg.model,
         api_key=llm_cfg.api_key,
@@ -40,6 +60,7 @@ def create_llm(llm_cfg: LLMConfig) -> LLMClient:
         extra_body=llm_cfg.extra_body,
         headers=llm_cfg.headers,
     )
+    return _wrap_redaction(client, llm_cfg)
 
 
 def clone_with(llm_cfg: LLMConfig, *, timeout: Optional[float] = None,

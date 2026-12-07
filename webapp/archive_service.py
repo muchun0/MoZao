@@ -428,15 +428,22 @@ def _candidates_from_text(text: str) -> list[dict]:
 
 def import_materials(store, files: list[tuple[str, bytes]], text: str = "",
                      source_type: str = "manual", source_ref: str = "",
-                     source_note: str = "") -> dict:
+                     source_note: str = "", source_url: str = "",
+                     license_note: str = "") -> dict:
     """FR-4：导入素材（文件或粘贴文本），登记来源并做风险排查。
 
     `files` = [(filename, bytes)]；单文件 ≤2MB、白名单 .txt/.md/.docx、单次 ≤10 个。
     导入失败不写半截条目；字段不全时保留原文并标 unstructured。
+
+    R43：`source_registry` 开启时来源类型为必填枚举（原创/公开资料/授权/拆书参考），
+    并额外落 `source_url` / `license_note`；关闭时保持 R37 原有行为。
     """
     require_enabled(store)
     if len(files) > MATERIAL_MAX_FILES:
         raise HTTPException(status_code=400, detail=f"单次最多导入 {MATERIAL_MAX_FILES} 个文件")
+    registry_on = bool(getattr(store.load_config(), "source_registry", False))
+    source_type, source_url, license_note = _validate_source_fields(
+        registry_on, source_type, source_url, license_note)
     created: list[dict] = []
     mdir = archive_index.materials_dir(store)
     mdir.mkdir(parents=True, exist_ok=True)
@@ -472,14 +479,63 @@ def import_materials(store, files: list[tuple[str, bytes]], text: str = "",
             "risk_ack": {}, "used_chs": [], "unstructured": False,
             "candidates": _candidates_from_text(item["content"]), "adopted": [],
         }
+        if registry_on:
+            material.update({
+                "source_type": source_type, "source_note": source_note,
+                "source_url": source_url, "license_note": license_note,
+            })
         _write_material(mdir / f"{mid}.json", material)
         created.append({k: material[k] for k in
                         ("mid", "title", "source", "risk", "candidates", "unstructured")})
     return {"items": created, "count": len(created)}
 
 
+#: R43 来源类型枚举（与 privacy_service.SOURCE_TYPES / 前端选项保持一致）
+_SOURCE_TYPES = ("original", "public", "licensed", "teardown")
+
+
+def _validate_source_fields(registry_on: bool, source_type: str, source_url: str,
+                            license_note: str) -> tuple[str, str, str]:
+    """校验 R43 来源字段；开关关闭时原样返回（R37 行为不变）。"""
+    st = str(source_type or "").strip()
+    url = str(source_url or "").strip()
+    note = str(license_note or "").strip()
+    if not registry_on:
+        return st, url, note
+    if st not in _SOURCE_TYPES:
+        raise HTTPException(status_code=400,
+                            detail="请选择来源类型：原创 / 公开资料 / 授权 / 拆书参考")
+    if url and not re.match(r"^https?://", url, re.IGNORECASE):
+        raise HTTPException(status_code=400, detail="来源链接必须以 http:// 或 https:// 开头")
+    if len(url) > 500 or len(note) > 500:
+        raise HTTPException(status_code=400, detail="来源链接/授权说明过长（≤500 字）")
+    return st, url, note
+
+
+def update_material_source(store, mid: str, payload: dict) -> dict:
+    """R43：补齐/修改素材来源字段（导入漏填时可在列表中补，不产生第二份文件）。"""
+    require_enabled(store)
+    if not bool(getattr(store.load_config(), "source_registry", False)):
+        raise HTTPException(status_code=404, detail="素材来源登记未开启")
+    material = get_material(store, mid)
+    st, url, note = _validate_source_fields(
+        True, payload.get("source_type"), payload.get("source_url"),
+        payload.get("license_note"))
+    material.update({
+        "source_type": st,
+        "source_note": str(payload.get("source_note") or "").strip()[:500],
+        "source_url": url,
+        "license_note": note,
+    })
+    _write_material(_material_path(store, mid), material)
+    return {"ok": True, "mid": mid, "source_type": st,
+            "source_type_label": {"original": "原创", "public": "公开资料",
+                                  "licensed": "授权", "teardown": "拆书参考"}[st]}
+
+
 def list_materials(store) -> dict:
     require_enabled(store)
+    registry_on = bool(getattr(store.load_config(), "source_registry", False))
     rows = []
     mdir = archive_index.materials_dir(store)
     paths = sorted(mdir.glob("*.json")) if mdir.exists() else []
@@ -490,10 +546,20 @@ def list_materials(store) -> dict:
             logger.warning("素材文件解析失败（跳过）: %s", p.name)
             continue
         if isinstance(d, dict):
-            rows.append({k: d.get(k) for k in
-                         ("mid", "title", "source", "risk", "imported_at",
-                          "candidates", "adopted", "unstructured", "risk_ack")})
-    return {"items": rows, "total": len(rows)}
+            row = {k: d.get(k) for k in
+                   ("mid", "title", "source", "risk", "imported_at",
+                    "candidates", "adopted", "unstructured", "risk_ack")}
+            if registry_on:
+                st = str(d.get("source_type") or "")
+                row.update({
+                    "source_type": st if st in _SOURCE_TYPES else "",
+                    "source_note": str(d.get("source_note") or ""),
+                    "source_url": str(d.get("source_url") or ""),
+                    "license_note": str(d.get("license_note") or ""),
+                    "source_missing": st not in _SOURCE_TYPES,
+                })
+            rows.append(row)
+    return {"items": rows, "total": len(rows), "source_registry": registry_on}
 
 
 def get_material(store, mid: str) -> dict:

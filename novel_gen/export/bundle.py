@@ -85,10 +85,12 @@ def _intro_draft(title: str, intro: str, genre: str) -> str:
 def build_bundle(store, preset: dict, formats: Iterable[str], *,
                  cover_path: str | Path | None = None,
                  intro: str = "", genre: str = "",
-                 version: str = "", date: str | None = None) -> dict:
+                 version: str = "", date: str | None = None,
+                 sources_markdown: str = "") -> dict:
     """构建发布包 zip 字节流（全量在内存完成，成功才返回，失败不落半成品）。
 
     返回 ``{"filename", "folder", "data", "entries", "missing_cover"}``。
+    ``sources_markdown`` 非空时追加「来源清单.md」（R43 扩展点，不改变既有条目结构）。
     """
     cfg = store.load_config()
     title = cfg.effective_title()
@@ -148,6 +150,10 @@ def build_bundle(store, preset: dict, formats: Iterable[str], *,
             '}'
         )
         _add(zf, f"{folder}/export_meta.json", meta.encode("utf-8"))
+
+        # R43：可选来源清单（服务端生成，文件名固定，不含用户输入）
+        if (sources_markdown or "").strip():
+            _add(zf, f"{folder}/来源清单.md", sources_markdown.encode("utf-8"))
 
     data = buf.getvalue()
     # 自检：用 R41 安全读取器再走一遍（读取失败即报错，不返回残缺包）

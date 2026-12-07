@@ -306,6 +306,8 @@ def project_detail(project_id: str, user: dict = Depends(_require_user)):
             # R39：正文可控生成/多版并行、文风指纹与漂移入口
             "chapter_multiversion": bool(getattr(cfg, "chapter_multiversion", False)),
             "style_fingerprint": bool(getattr(cfg, "style_fingerprint", False)),
+            # R41 资产库是用户级能力，以全局 sys_config 为准（关闭时入口消失）
+            "asset_pack": db.asset_pack_enabled(),
         },
         "state": state.to_dict(),
         "task_id": task_snap.get("task_id", ""),

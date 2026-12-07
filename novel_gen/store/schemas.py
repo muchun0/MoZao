@@ -109,15 +109,20 @@ class ChapterPlan:
     volume_no: int = 0        # 所属分卷编号，0=未分配
     cliffhanger: str = ""      # 章末钩子（P2）：本章章末钩子的事前设计（冲突一触即发/真相将揭/危险降临），
                                # writer 写章末须兑现；reader 校验钩子是否有真正勾人效果
+    function: str = ""        # R38 章功能：铺垫/冲突/升级/反转/收束/过渡（与 core_event 并存）
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "no": self.no, "title": self.title, "goal": self.goal, "timeline": self.timeline,
             "core_event": self.core_event, "conflict": self.conflict,
             "character_moves": self.character_moves, "foreshadowing": self.foreshadowing,
             "emotion": self.emotion, "transition": self.transition, "tag": self.tag,
             "volume_no": self.volume_no, "cliffhanger": self.cliffhanger,
         }
+        # R38：仅在模板启用并写入章功能时落盘，关闭开关时大纲 JSON 与改造前逐字一致
+        if self.function:
+            data["function"] = self.function
+        return data
 
     @classmethod
     def from_dict(cls, d: dict) -> "ChapterPlan":
@@ -135,6 +140,7 @@ class ChapterPlan:
             tag=d.get("tag", ""),
             volume_no=int(d.get("volume_no", 0)),
             cliffhanger=d.get("cliffhanger", ""),
+            function=d.get("function", ""),
         )
 
 

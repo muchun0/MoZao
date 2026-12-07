@@ -90,6 +90,8 @@ class AgentRunReq(BaseModel):
     skill_ids: list[int] = Field(default_factory=list)
     # 档3：已知前文不一致仍要继续（门禁 409 后的「仍然继续」出口）
     allow_inconsistent: bool = False
+    # R38：体裁模板 id（仅 architect.outline 生效；开关关闭时忽略，保持旧行为）
+    outline_template: str = ""
 
 
 # ---------- 全局紧急回退开关（评审 I-12：sys_config 全站生效，不做单项目灰度） ----------
@@ -189,6 +191,31 @@ def guard_params(agent: str, params: dict) -> dict:
     if params.get("scope") not in (None, "product"):
         raise HTTPException(status_code=400, detail="产物级 agent 仅支持 scope=product")
     return {}
+
+
+def guard_outline_template(store: ProjectStore, agent: str, template_id: str) -> str:
+    """R38 体裁模板守卫：只允许 architect.outline + 白名单 id。
+
+    开关关闭时直接忽略（返回空串），保证生成链路与改造前逐字一致；
+    开关开启时模板 id 必须通过 schema 校验，否则 400 拒绝。
+    """
+    tid = str(template_id or "").strip()
+    if not tid or agent != "architect.outline":
+        return ""
+    cfg = store.load_config()
+    try:
+        from .config_overrides import apply_global_overrides
+        apply_global_overrides(cfg)
+    except Exception:
+        logger.exception("读取全局开关失败，按项目配置判断体裁模板开关")
+    if not bool(getattr(cfg, "outline_genre_templates", False)):
+        return ""
+    from novel_gen.pipeline import outline_genre
+    try:
+        outline_genre.get_template(tid)
+    except outline_genre.TemplateError as exc:
+        raise HTTPException(status_code=400, detail=f"体裁模板不可用：{exc}") from exc
+    return tid
 
 
 def guard_locked(store: ProjectStore, agent: str, params: dict) -> None:
@@ -379,6 +406,7 @@ def estimate_agent_price(store: ProjectStore, req: AgentRunReq, user: dict) -> d
     mode = resolve_billing_mode(uid)
     guard_agent_product(req.agent)
     params = guard_params(req.agent, req.params)
+    guard_outline_template(store, req.agent, req.outline_template)
     guard_chapter_range(store, req.agent, params)
     return {"agent": req.agent, "billing_mode": mode,
             "estimated_price": _estimated_price(req.agent, params, store, mode)}
@@ -532,6 +560,10 @@ def start_agent_run(store: ProjectStore, req: AgentRunReq, user: dict,
             raise HTTPException(status_code=400, detail=f"内部派发契约不满足：{exc}") from exc
     else:
         params = guard_params(req.agent, req.params)
+        tpl = guard_outline_template(store, req.agent, req.outline_template)
+        if tpl:
+            # 随 params 落 task.json，任务重拾时模板仍然生效
+            params["outline_template"] = tpl
         cfg0 = store.load_config()
         if str(getattr(cfg0, "supervisor_mode", "off")) in ("on", "shadow"):
             # R32 F2：非法 role↔agent↔node 入口 400，不静默改派；
@@ -966,7 +998,7 @@ def _run_agent_task(store: ProjectStore, handle, agent: str, params: dict,
         elif agent == "researcher":
             _exec_researcher(store, pipeline, handle)
         elif agent == "architect.outline":
-            _exec_outline(store, pipeline, handle, billing, outputs, entries)
+            _exec_outline(store, pipeline, handle, params, billing, outputs, entries)
         elif agent == "architect.world":
             _exec_world(store, pipeline, handle, billing, outputs, entries)
         elif agent == "architect.volume":
@@ -1150,7 +1182,7 @@ def _exec_researcher(store: ProjectStore, pipeline, handle) -> None:
         raise
 
 
-def _exec_outline(store: ProjectStore, pipeline, handle, billing: dict,
+def _exec_outline(store: ProjectStore, pipeline, handle, params: dict, billing: dict,
                   outputs: list[dict], entries: list[dict]) -> None:
     """大纲：删旧 outline/editor_review → 调研素材注入 → run_outline(含 research) + editor_review → 沉淀调研 → 收尾提交结算。"""
     from . import core
@@ -1167,7 +1199,12 @@ def _exec_outline(store: ProjectStore, pipeline, handle, billing: dict,
             core._inject_teardown_material(store, store.load_config())
         except Exception:
             logger.exception("拆书库素材注入失败（降级）: project=%s", store.dir.name)
-        pipeline.run_outline(silent=True)
+        tpl = str((params or {}).get("outline_template") or "").strip()
+        if tpl:
+            pipeline.run_outline(silent=True, outline_template=tpl)
+        else:
+            # 开关关闭/未选模板：调用签名与改造前完全一致
+            pipeline.run_outline(silent=True)
         _sink_research_safe(store)
         if handle.stop_event.is_set():
             return

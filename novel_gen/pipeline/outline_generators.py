@@ -21,6 +21,7 @@ from ..llm.base import LLMClient
 from ..research.schemas import ResearchReport
 from ..store.project import ProjectStore
 from ..store.schemas import ChapterPlan, Outline, Volume, World
+from . import outline_genre
 from .templates import outline_prompt, world_prompt
 
 _CN_NUM = "一二三四五六七八九十"
@@ -99,19 +100,29 @@ class OutlineGenerator:
         return (f"{user}\n\n【本书已发生的事实·重生成必须遵守，不得推翻】\n{state_block}")
 
     def run(self, research: ResearchReport | None, silent: bool = False,
-            state_block: str = "") -> Outline:
+            state_block: str = "", outline_template: str = "") -> Outline:
         target = self.cfg.num_chapters
         research_block = research.to_prompt_block() if research else ""
+        # R38：模板为空时 template_block 为空串，提示词与改造前逐字一致
+        tpl = outline_genre.get_template(outline_template)
+        template_block = outline_genre.template_prompt_block(tpl)
         if target > self._BATCH_SIZE:
-            outline = self._run_batched(research, target, silent=silent, state_block=state_block)
+            outline = self._run_batched(
+                research, target, silent=silent, state_block=state_block,
+                template_block=template_block)
         else:
-            system, user = outline_prompt(self.cfg, research_block)
+            system, user = outline_prompt(self.cfg, research_block,
+                                          template_block=template_block)
             system = self._sys(system)
             user = self._with_state(user, state_block)
             data = self.llm.chat_json(system, user, temperature=0.7, max_tokens=8192)
             outline = Outline.from_dict(data)
         outline.title = outline.title or self.cfg.effective_title()
         outline = self._normalize(outline)
+        if tpl:
+            filled = outline_genre.apply_template(outline, tpl)
+            if not silent:
+                logger.info("[大纲模板] %s：写入章功能 %d 章", tpl["label"], filled)
         self.store.save_outline(outline)
         if not silent:
             logger.info(f"[大纲完成] {outline.title}｜共 {len(outline.chapters)} 章")
@@ -120,7 +131,7 @@ class OutlineGenerator:
 
     def _run_batched(
         self, research: ResearchReport, target: int, silent: bool = False,
-        state_block: str = "",
+        state_block: str = "", template_block: str = "",
     ) -> Outline:
         """分批生成完整大纲：先规划全书 title/intro，再逐批生成章节区间。"""
         sys0, usr0 = outline_prompt(self.cfg, research.to_prompt_block())
@@ -133,12 +144,14 @@ class OutlineGenerator:
             from .templates import _anti_similarity_system
             head_system += "\n\n" + _anti_similarity_system("outline")
         hard = self._head_blocks()
+        template_section = (template_block + "\n\n") if template_block else ""
         head_user = (
             f"【目标】创作一本 {self.cfg.genre} 题材小说"
             f"（全书约 {self.cfg.total_words} 字，共 {target} 章，每章约 {self.cfg.chapter_words} 字）\n"
             f"【核心创意/简介】{self.cfg.premise or '（未提供，按题材常规发挥）'}\n"
             f"【文风要求】{self.cfg.style or '（未指定）'}\n\n"
             f"{hard}\n\n"
+            f"{template_section}"
             f"【题材共性调研报告】\n{research.to_prompt_block()}\n\n"
             f"请输出 JSON：\n"
             f"- title：最终书名（如可用则沿用给定书名）\n"
@@ -166,6 +179,7 @@ class OutlineGenerator:
                 self.cfg,
                 research.to_prompt_block(),
                 batch=(start, end, prev_summary),
+                template_block=template_block,
             )
             system = self._sys(system)
             user = self._with_state(user, state_block)

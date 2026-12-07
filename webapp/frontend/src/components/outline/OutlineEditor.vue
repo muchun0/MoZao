@@ -38,7 +38,7 @@
       <draggable :model-value="volChapters(vol.no)" item-key="no" class="ol-list" :animation="200" group="chapters"
         @change="(e) => onChapterDrag(e, vol.no)">
         <template #item="{ element, index }">
-          <el-card class="ol-card">
+          <el-card class="ol-card" :data-no="chapterNo(element)">
             <div class="ol-head">
               <el-icon class="drag-icon"><rank /></el-icon>
               <span class="ol-no">第{{ chapterNo(element) }}章</span>
@@ -69,7 +69,7 @@
       <draggable :model-value="unassignedChapters" item-key="no" class="ol-list" :animation="200" group="chapters"
         @change="(e) => onChapterDrag(e, 0)">
         <template #item="{ element, index }">
-          <el-card class="ol-card">
+          <el-card class="ol-card" :data-no="chapterNo(element)">
             <div class="ol-head">
               <el-icon class="drag-icon"><rank /></el-icon>
               <span class="ol-no">第{{ chapterNo(element) }}章</span>
@@ -176,6 +176,8 @@ const fields = [
   { key: 'character_moves', label: '人物动线', rows: 2, placeholder: '出场人物与行为' },
   { key: 'foreshadowing', label: '伏笔/回收', rows: 1, placeholder: '埋设或回收的伏笔' },
   { key: 'emotion', label: '情绪价值', rows: 1, placeholder: '爽点/虐点/悬念' },
+  // R38 章功能：该章承担铺垫/冲突/升级/反转/收束/过渡中的哪一种
+  { key: 'function', label: '章功能', rows: 1, placeholder: '铺垫/冲突/升级/反转/收束/过渡' },
   { key: 'transition', label: '转场', rows: 1, placeholder: '与前后章衔接' },
   { key: 'tag', label: '标签', rows: 1, placeholder: '高潮/过渡/爽点/反转' },
 ]
@@ -206,6 +208,7 @@ onMounted(async () => {
       core_event: c.core_event || '', conflict: c.conflict || '',
       character_moves: c.character_moves || '', foreshadowing: c.foreshadowing || '',
       emotion: c.emotion || '', transition: c.transition || '', tag: c.tag || '',
+      function: c.function || '',
       volume_no: c.volume_no || 0,
     }))
   } catch (e) {
@@ -280,7 +283,7 @@ async function addChapterToVolume(vno) {
   chapters.value.push({
     no: chapters.value.length + 1, title: '', goal: '', core_event: '',
     conflict: '', character_moves: '', foreshadowing: '', emotion: '', transition: '', tag: '',
-    volume_no: vno,
+    function: '', volume_no: vno,
   })
   // 新增后滚动到新章节，避免「点了 + 章节但看不到新卡片」
   await nextTick()

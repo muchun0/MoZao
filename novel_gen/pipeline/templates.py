@@ -427,11 +427,13 @@ def outline_prompt(
     cfg: NovelConfig,
     research_block: str,
     batch: tuple[int, int, str] | None = None,
+    template_block: str = "",
 ) -> tuple[str, str]:
     """构造大纲生成提示词。
 
     batch: (start_no, end_no, 前情提要) —— 非 None 时分批生成该区间章节；
     用于超长篇（150 章级）单次输出放不下时，按区间分批生成后合并。
+    template_block: R38 体裁模板提示块；空串时提示词与改造前一致。
     """
     system = (
         "你是一位经验丰富的网络小说主编兼金牌写手，深谙平台爆款规律与读者心理。"
@@ -498,6 +500,8 @@ def outline_prompt(
             f"并以「结尾升维」（技术→哲学/产品→人性/事件→时代）收尾\n"
             f"{'8. 防同质化：剧情分叉避开Top1热门套路，优先次优解/有遗憾/两难抉择；结局允许不完美但必须完整（禁止烂尾/未完待续）；每章目标要体现代价与人物抉择' if cfg.anti_similarity else ''}"
         )
+    if template_block:
+        user = f"{user}\n\n{template_block}"
     system += _skill_append(cfg)
     return system, user
 

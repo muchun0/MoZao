@@ -867,7 +867,7 @@
 - Windows `os.replace` 仍有瞬时 `WinError 5`：全量测试默认 C 盘临时目录会偶发两例原子写失败，改用 `--basetemp=D:\...` 后 1948 passed；与本次改动无关，属既有环境坑。
 - 数据库用例需显式 `DB_NAME=mozao_r40` 并从 `mozao` 复制种子（admin/skills），否则空库会报 `admin is None`；不碰主库与 docker compose。
 
-**验收**：新增 `tests/test_consistency_alerts.py` 6 条（第 32 章死亡/第 40 章再出场 → 1 条 death_state → ignore → 复检为空；aid 稳定性；影响面与 stale
+**验收**：新增 `tests/test_consistency_alerts.py` 6 条（第 32 章死亡/第 40 章再出场 → 1 条 death_state → ignore → 复检为空；aid 稳定性；影响面与 stale 逐章一致；记忆预览只读且命中设定；拒绝清单单写入口 + 提示词注入；账本损坏按 kind 降级）。相关回归 242 passed；全量 `1948 passed`（`mozao_r40` + `--basetemp=D:\pytest-r40-full`）；前端 `npm run build` 通过；`git diff origin/devtest -- requirements.txt Dockerfile` 为空，`git status` 无 `webapp/frontend/dist`。
 
 
 ## 2026-12-08 R39 正文可控生成与多版并行（feat/r39-multiversion）
@@ -889,4 +889,29 @@
 - Windows `os.replace` 偶发 `WinError 5` 与本次无关；全量 P0 复跑即恢复。
 - 环境隔离：`DB_NAME=mozao_r39`、`DATA_DIR=D:\NovelData\wt-r39`、后端 8107 / 前端 5207，不碰主目录与 docker compose。
 
-**验收**：`tests/test_r39_multiversion.py` 10 条（指纹确定性/漂移、参数守卫与越界、开关关闭提示词逐字一致、3 版同 group 且字数 270–330/候选不顶稿/按实际字数计费、失败版回滚不计费、选定只结算一次且触发账本同步、新接口关闭 404）；相关回归 `test_chapter_versions / test_settle_per_version / test_agent_run_api / test_agent_run_guards / test_product_versions_api` 全绿；全量 `pytest -m p0` 167 passed（1 例 Windows 原子写瞬时失败，单跑恢复）。 逐章一致；记忆预览只读且命中设定；拒绝清单单写入口 + 提示词注入；账本损坏按 kind 降级）。相关回归 242 passed；全量 `1948 passed`（`mozao_r40` + `--basetemp=D:\pytest-r40-full`）；前端 `npm run build` 通过；`git diff origin/devtest -- requirements.txt Dockerfile` 为空，`git status` 无 `webapp/frontend/dist`。
+**验收**：`tests/test_r39_multiversion.py` 10 条（指纹确定性/漂移、参数守卫与越界、开关关闭提示词逐字一致、3 版同 group 且字数 270–330/候选不顶稿/按实际字数计费、失败版回滚不计费、选定只结算一次且触发账本同步、新接口关闭 404）；相关回归 `test_chapter_versions / test_settle_per_version / test_agent_run_api / test_agent_run_guards / test_product_versions_api` 全绿；全量 `pytest -m p0` 167 passed（1 例 Windows 原子写瞬时失败，单跑恢复）。
+
+
+## 2026-12-08 R41 创作资产包跨书复用（feat/r41-asset-pack）
+
+**背景**：REQ-R41 / TECH-R41。在 R35/R36/R37/R38/R40 已合入的 `devtest` 上落位 FR-1～FR-5：四类资产（风格/设定/伏笔/术语）、从书沉淀、跨书调用、`.mzpack` 导入导出、引用与影响提示（轻量）。
+
+**决策**
+1. **资产是快照，不反向依赖源书**：`novel_gen/assets/distill.py` 只读既有权威源（config / world / chapter_versions / canon.terms）产出自包含 `asset.json`；源书后续改动不影响资产，资产修改也不改已应用的书。引用关系只写 `projects/{id}/asset_refs.json`，删除资产时据此提示引用书目，不回写书内容。
+2. **目录固定 `DATA_DIR/assets/{user_id}/{ap_id}/`，不改编排文件**：线上 `DATA_DIR=/data` 即持久卷；不修改 `docker-compose.yml` / `Dockerfile` / `requirements.txt`、不新增卷。`asset_service` 启动（模块导入）时若 `DATA_DIR` 未设置，显式 warning「线上必须设置 DATA_DIR=/data」，避免资产落在镜像层重建即丢。
+3. **`asset_packs` 表沿用 R34 预置字段，不扩表**：id/name/asset_type/source_project_id/source_range/payload_path/schema_version 已够用；`payload_path` 存相对 DATA_DIR 的路径，SQL 全在 `webapp/db/assets.py` 且参数化，DDL 未改动。
+4. **写入只走既有入口**：风格写项目 config 快照（`style_role_prompt/reference` + world `style_taboos` 去重追加）、设定/伏笔写 `ProjectStore.save_world`、术语写 `world.terminology` 并复用 R37 的 `register_canon_alias` 登记 `canon.terms`（该函数由私有改为公开，不新增第二个写入口）。同名条目一律列冲突并保留原书，只有风格允许显式 `overwrite` 覆盖。
+5. **开关用全局 sys_config，不用项目快照**：资产库是用户级能力、无项目可承载开关，`db.asset_pack_enabled()` 以 `sys_config.asset_pack` 为唯一权威；关闭时八个接口统一 404、`ProjectDetail.features.asset_pack=false` 使入口消失。读取失败按关闭并留痕（安全侧默认不可用）。
+6. **zip 安全校验收敛到 `novel_gen/assets/pack.py`**：`safe_read_members` / `safe_extract_to` 为公共函数，路径穿越（白名单相对路径 + realpath 复检）、解压炸弹（单包 20MB / 条目 500 / 单条 5MB / 总量 100MB / 压缩比 100:1）、符号链接、加密条目、可执行附件一律拒绝；导出与导入共用 `validate_asset`，`schema_version` 不符直接拒绝，R42 可直接复用。
+7. **前端不新增一级导航**：遵守 R23「入口收敛」，资产页作为项目详情内 tab（`ProjectSideNav` 加一项 + `AssetPanel.vue`），`ProjectDetail.vue` 只加组件引入、一行 section 与一个 computed；入口随全局开关显隐。
+8. **导入冲突不静默覆盖**：同名同类型资产默认 409 并回传冲突项；`overwrite=true`（前端显式确认）才替换。资产条目/来源/参考文本在导出→删除→导入后逐字一致；导入先完成全部校验再写盘，DB 失败清理目录。
+
+**踩坑 / 边界**
+- 前端 `el-radio-button` / `el-checkbox` 使用 `value`（Element Plus 2.14），不是旧版 `label`。
+- `ChapterWriter` 本身不持有风格提示；风格注入在 `NovelPipeline._with_stylist`，mock 冒烟同时断言它拼入风格快照、并真实生成 1 章落盘。
+- `world.foreshadowing` 是默认权威源（`foreshadow_unified` 默认关），故伏笔资产写 `save_world`，不写 `foreshadowing.json`。
+- 资产生成/导出均不产生 LLM 调用与扣费；本需求不进入结算链路。
+- 本机 `docs/rules/*` 为 local-only，工作树内不存在，规则读取走主仓库。
+- 与 R39 合并时同步修正 `docs/decisions.md` 中 R40 验收段被 R39 合入时截断/错位的历史文本。
+
+**验收**：新增 `tests/test_asset_pack.py` 17 条（往返一致/版本与条目数不符拒绝/路径穿越/符号链接/压缩比炸弹/单条超限/安全落盘/资产目录在 DATA_DIR 下/开关 404/越权 403/四类沉淀/不覆盖已有设定/风格快照与幂等/导出删导入一致/同名覆盖确认/mock 冒烟 distill→apply→生成 1 章）。全量 P0 166 passed；相关回归全绿（档案/canon/开关/风格角色/状态视图/告警/选题/润色/大纲校验/版本库/e2e 冒烟/系统配置）；前端 `npm run build` 通过；`git diff origin/devtest -- requirements.txt Dockerfile` 为空，`git status` 无 `webapp/frontend/dist`。

@@ -192,7 +192,7 @@ def _item_fields(item) -> dict:
     return {}
 
 
-def _register_canon_alias(store, alias: str, canonical: str, category: str = "merge") -> None:
+def register_canon_alias(store, alias: str, canonical: str, category: str = "merge") -> None:
     """把别名→标准写法登记进 canon.terms（既有设定账本，唯一入口）。"""
     alias = str(alias or "").strip()
     canonical = str(canonical or "").strip() or alias
@@ -249,7 +249,7 @@ def create_entity(store, payload: dict) -> dict:
     _save_world(store, world)
     if kind == "term":
         for alias in data.get("aliases") or []:
-            _register_canon_alias(store, alias, name)
+            register_canon_alias(store, alias, name)
     _rebuild(store)
     return _find_entity(store, kind, name)
 
@@ -281,7 +281,7 @@ def update_entity(store, eid: str, payload: dict) -> dict:
     _save_world(store, world)
     if kind == "term":
         for alias in merged.get("aliases") or []:
-            _register_canon_alias(store, alias, new_name)
+            register_canon_alias(store, alias, new_name)
     _rebuild(store)
     return _find_entity(store, kind, new_name)
 
@@ -352,7 +352,7 @@ def merge_entities(store, from_ids: list[str], into_id: str, expected_version=No
                 name=match.name, aliases=aliases, definition=getattr(match, "definition", ""))
             _save_world(store, world)
     for src in sources:
-        _register_canon_alias(store, src["name"], target["name"])
+        register_canon_alias(store, src["name"], target["name"])
     _rebuild(store)
     return {"ok": True, "into": target["name"], "merged": [s["name"] for s in sources]}
 

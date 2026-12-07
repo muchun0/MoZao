@@ -472,6 +472,23 @@ class ProjectStore:
     def proposals_dir(self) -> Path:
         return self.dir / "proposals"
 
+    # ---------- 资产引用台账（REQ-R41）：只记录，不反向依赖资产 ----------
+    def asset_refs_path(self) -> Path:
+        return self.dir / "asset_refs.json"
+
+    def load_asset_refs(self) -> dict:
+        """读取引用台账 {version, items:[{ap_id,name,asset_type,mode,applied_at}]}。"""
+        data = self._read_json(self.asset_refs_path(), {})
+        if not isinstance(data, dict):
+            return {"version": 1, "items": []}
+        if not isinstance(data.get("items"), list):
+            data["items"] = []
+        data.setdefault("version", 1)
+        return data
+
+    def save_asset_refs(self, data: dict) -> None:
+        self._write_json(self.asset_refs_path(), data)
+
     def ledger_audit_path(self) -> Path:
         return self.dir / "ledger_audit.jsonl"
 

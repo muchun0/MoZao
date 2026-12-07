@@ -824,3 +824,22 @@
 - Windows `os.replace` 存在瞬时 `WinError 5`，`atomic_write_json` 已做指数退避重试并保留直写兜底（与既有落盘坑一致）。
 
 **验收**：`tests/test_polish.py` 13 passed（含 mock 冒烟：建章→规则检查→L2 润色→接受 2/退回 1→apply 版本 +1→回退）；P0/质检相关子集 159 passed；全量 13 failed 与未改动 `origin/devtest` 基线完全一致（admin/skills 种子缺失、`state_views` 既有断言、Windows 文件锁、既有 499/500 断言），无新增基线下降；前端 `npm run build` 通过，`git diff origin/devtest -- requirements.txt Dockerfile` 为空。
+
+
+## 2026-12-07 R37 设定档案开放与素材库（feat/r37-author-archive）
+
+**决策**
+1. **档案是只读投影，不建第二权威源**：`novel_gen/pipeline/archive_index.py` 只把 `world.json`、`book_memory.canon.terms`、`chapter_state.json`、事件流与 `materials/*.json` 投影成 `archive_index.json`（缓存）；重建幂等、可随时丢弃，生成链路不读它。
+2. **列表路径用 `/author-archive`**：既有 `POST /api/projects/{id}/archive` 是「项目归档」，语义不同；R37 全部档案接口统一挂 `/author-archive`，素材走 `/materials`，避免路径语义混淆。
+3. **写入只回落既有入口**：人物/地点/势力/物品/敌人在 `ProjectStore.save_world` 上做单条 upsert，术语/别名写 `world.terminology` 并登记 `canon.terms`（`BookMemory.load/save`），不新开状态文件；素材来源只存在 `materials/{mid}.json` 并回链被采纳条目。
+4. **乐观锁用索引内容指纹**：`archive_index.content_hash` 由实体投影确定性哈希得到；编辑/删除/合并携带 `expected_version`，与当前指纹不一致返回 409，并发编辑一成一败。
+5. **章末重建走 webapp 侧钩子**：在 `core_generate.py` / `generate_service.py` 每处 `commit_chapter_ledgers` 后调用 `archive_index.rebuild_after_chapter(store)`，不改 `novel_gen/pipeline/manager.py`；开关关闭时为空操作，失败只留日志不阻塞生成。
+6. **上传边界放宽到既有解析器能力内**：复用 `webapp/outline_parser.py` 的 `.txt/.md/.docx` 抽取，但本功能显式收紧单文件 2MB（`MATERIAL_MAX_SIZE`）、单次 ≤10 个、文件名清洗且拒绝 `/`、`\`、`..`；素材固定落 `projects/{id}/materials/`，`mid` 正则校验防穿越。
+7. **风险前置排查只提示不改写**：复用 `novel_gen.safety.basic_content_check_structured` 做敏感内容，另以引号内连续 ≥80 字判「疑似长段引用」；结果随素材保存，作者可保留（当前记录于 `risk_ack` 字段，UI 只提示）。
+
+**踩坑 / 边界**
+- `archive_index` 的来源指纹用章节目录文件名数量而非 `list_chapters()`（避免每次列表请求解析全部章节）；正文首末章扫描只在重建时发生。
+- `canon.terms` 的 `canonical != term` 被同时用于「术语别名」和「合并同义条目」：合并只登记别名映射，投影层隐藏来源条目，不物理删除 `world` 数据，保证可重建与可回退。
+- 前端入口由 `GET /api/projects/{id}` 返回的 `features.author_archive` 控制；直接访问接口时后端统一 404，自然隐藏。
+
+**验收**：新增 `tests/test_author_archive.py` 12 条（索引幂等、开关关闭 404/钩子空操作、增改删 409、合并走 canon、上传白名单/2MB/路径穿越、风险扫描、导出再导入一致、docx 冒烟导入→采纳 3 人→章末重建→提及定位、无第二状态文件）。`pytest -m p0` 153 passed / 3 skipped；相关回归（特征开关/设定卡/体检/章末账本/e2e 冒烟/状态视图/canon/版本库）235 passed / 4 skipped；R37 单测 12 passed；前端 `npm run build` 通过；`git diff origin/devtest -- requirements.txt Dockerfile` 为空，`git status` 无 `webapp/frontend/dist`。

@@ -30,6 +30,8 @@ import { TOOL_TAB_NAME } from '../../utils/toolTerms'
 const props = defineProps({
   modelValue: { type: String, required: true },
   chapterCount: { type: Number, default: 0 },
+  // R37：设定档案入口随 author_archive 开关显示/隐藏
+  authorArchive: { type: Boolean, default: false },
 })
 defineEmits(['update:modelValue'])
 
@@ -45,6 +47,7 @@ const ICONS = {
   facts: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`,
   graph: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.2 7.2 10.8 16M15.8 7.2 13.2 16M8.5 6h7"/></svg>`,
   plan: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M3 10h18"/><circle cx="14" cy="15" r="1.6"/></svg>`,
+  archive: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M10 13h4"/></svg>`,
 }
 
 const groups = computed(() => [
@@ -62,6 +65,7 @@ const groups = computed(() => [
       { key: 'plan', name: '章节规划', icon: ICONS.plan },
       { key: 'facts', name: '剧情时间线', icon: ICONS.facts },
       { key: 'graph', name: '人物设定', icon: ICONS.graph },
+      ...(props.authorArchive ? [{ key: 'archive', name: '设定档案', icon: ICONS.archive }] : []),
     ],
   },
   {

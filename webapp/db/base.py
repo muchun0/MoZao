@@ -424,6 +424,52 @@ _SYS_CONFIG_LOG = """CREATE TABLE IF NOT EXISTS sys_config_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """
 
+# ---- R34 批次 0：R35/R41/R42 三张新表预置（字段按各 TECH 的 DDL 章节）----
+# R35 选题草案：选题发生在建书前、无项目目录可落，故入库；id 以 tp_ 前缀。
+_TOPIC_PROPOSALS = """CREATE TABLE IF NOT EXISTS topic_proposals (
+    id VARCHAR(32) PRIMARY KEY,
+    user_id INT NOT NULL,
+    seed_text TEXT,
+    genre VARCHAR(64) NOT NULL DEFAULT '',
+    audience VARCHAR(64) NOT NULL DEFAULT '',
+    cards JSON NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_tp_user (user_id),
+    KEY idx_tp_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+# R41 资产包元信息：id 以 ap_ 前缀；资产文件落数据根 assets/{user_id}/{ap_id}/。
+_ASSET_PACKS = """CREATE TABLE IF NOT EXISTS asset_packs (
+    id VARCHAR(32) PRIMARY KEY,
+    user_id INT NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    asset_type VARCHAR(32) NOT NULL DEFAULT '',
+    source_project_id VARCHAR(200) NOT NULL DEFAULT '',
+    source_range VARCHAR(64) NOT NULL DEFAULT '',
+    payload_path VARCHAR(512) NOT NULL DEFAULT '',
+    schema_version INT NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_ap_user (user_id),
+    KEY idx_ap_type (user_id, asset_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+# R42 用户自定义导出预设：TECH-R42 只明确 rules_json 内容，其余列为预设 CRUD 所需最小字段。
+_EXPORT_PRESETS = """CREATE TABLE IF NOT EXISTS export_presets (
+    id VARCHAR(32) PRIMARY KEY,
+    user_id INT NOT NULL,
+    project_id VARCHAR(200) NOT NULL DEFAULT '',
+    name VARCHAR(80) NOT NULL,
+    rules_json JSON NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_ep_user (user_id),
+    KEY idx_ep_project (project_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
 
 def auto_init_enabled() -> bool:
     """是否允许进程启动时自动建表/灌默认配置（导入模块永远不触发）。
@@ -484,7 +530,9 @@ def _run_schema_ddl(conn) -> None:
     for ddl in (_SCHEMA, _SESSIONS, _PROJECT_OWNER, _RECHARGES, _COMMISSION, _REFUNDS, _SKILLS, _USER_SKILLS, _SKILL_MARKET,
                 _STYLE_ROLES, _STYLE_ROLE_SKILLS, _TEARDOWN, _AGENT_TRACE, _SKILLS_UNIFIED,
                 _SYS_CONFIG, _SYS_CONFIG_LOG, _CONVERSATIONS, _MESSAGES,
-                _ASSISTANT_BILLING):
+                _ASSISTANT_BILLING,
+                # R34 批次 0 预置：三张新表（只加常量不加入本元组不会建表）
+                _TOPIC_PROPOSALS, _ASSET_PACKS, _EXPORT_PRESETS):
         conn.execute(ddl)
 
 

@@ -40,7 +40,7 @@
 
 | 路径 | 职责 |
 |---|---|
-| `config.py` | 配置加载（YAML + 环境变量补 Key）、题材/字数/Provider 校验；**功能开关注册表 `FEATURE_FLAGS`**（默认值唯一来源，按 memory/writing/review/guard/assistant 模块分组，2026-10-28 词表换LLM 批次一 +4：`llm_semantic_beats`/`llm_semantic_beat_gate`/`llm_semantic_scene_events`/`llm_semantic_mechanism`、批次二 +2：`llm_semantic_ai_taste`/`llm_semantic_panel_anchor`；**REQ-通用机制类型适配** +2：`rule_consistency_check`（规则条款一致性 LLM 校验，默认开）/`rule_consistency_every`（普通模式降频，默认 1=每章），`python -m novel_gen.config` 可查看清单） |
+| `config.py` | 配置加载（YAML + 环境变量补 Key）、题材/字数/Provider 校验；**功能开关注册表 `FEATURE_FLAGS`**（默认值唯一来源，按 memory/writing/review/guard/assistant 模块分组，2026-10-28 词表换LLM 批次一 +4：`llm_semantic_beats`/`llm_semantic_beat_gate`/`llm_semantic_scene_events`/`llm_semantic_mechanism`、批次二 +2：`llm_semantic_ai_taste`/`llm_semantic_panel_anchor`；**REQ-通用机制类型适配** +2：`rule_consistency_check`（规则条款一致性 LLM 校验，默认开）/`rule_consistency_every`（普通模式降频，默认 1=每章），`python -m novel_gen.config` 可查看清单；**R34 批次 0** 预注册 R35–R43 共 15 个开关（默认全关）） |
 | `llm/base.py` | LLM Provider 抽象基类（chat 模板方法：自动埋点 + 成本防护挂载） |
 | `llm/factory.py` | Provider 工厂（deepseek/doubao/openai/mock） |
 | `llm/usage.py` | Token 用量统计（模块1/2：累计 + 最近一次调用） |
@@ -123,6 +123,8 @@
 | `store/schemas.py` | 项目数据结构；多Agent协作扩展：`World` 新增 theme_proposition/conflict_matrix/protagonist_arc/character_motives/goldfinger_rules(五要素)/setting_taboos，`foreshadowing` 升级为结构化 `ForeshadowItem`(buried_ch/reveal_ch/level)，`Outline` 新增 key_nodes/volume_pacing；**P1**：`World` 再增 items（ItemCard）/power_system（PowerLevelSystem）/ending_card（EndingCard）；**P2**：`World` 增 terminology（TerminologyItem）/dialogue_guideline，`Outline` 增 emotion_curve（EmotionBeat），`ChapterPlan` 增 cliffhanger；全部 from_dict 兼容旧数据；**REQ-通用机制类型适配**：新增 `MechanismRule`（rule_id/scope/statement/condition/consequence/change_policy/source/first_ch/status，scope 与 policy/status 枚举校验 + from_dict/to_dict 往返），`World` 增 `mechanism_types`（七类标签列表，旧数据缺失由 `infer_types_from_world` 启发推断）与 `mechanism_ruleset`（`MechanismRule` 列表）两字段，旧 world.json 缺省不报错 |
 | `export/book_formats.py` | TXT/EPUB/DOCX 导出 |
 | `export/cover.py` | AI 封面生成（Pillow） |
+| `assets/__init__.py` | **R41 创作资产包占位包（R34 批次 0）**：`pack.py`（manifest/zip 安全解包）与 `distill.py` 待落位，当前无运行逻辑 |
+| `pipeline/polish/__init__.py` | **R36 分层润色占位包（R34 批次 0）**：`tiers.py`/`rules.py`/`session.py` 待落位，当前无运行逻辑 |
 | `utils/chapter_splitter.py` | 章节切分 |
 | `utils/migrate.py` | 数据迁移 |
 | `utils/paths.py` | 路径解析（projects/output/logs 目录） |
@@ -146,6 +148,7 @@
 | `user_memory.py` | **用户级记忆库服务**（跨书创作偏好继承）：`UserMemoryService` 读写 `users/<uid>/user_memory.json`（偏好画像/跨书纪律/个人文风锚/stats），`record_project_signals`/`record_edits`/`distill`/`build_snapshot`/`summary`/`clear`，全部写路径零额外 LLM |
 | `assistant/` | **小墨AI（REQ-小墨AI 一期，项目页写作对话）**：`prompt.py` 读取 `novel_gen/pipeline/agents/prompts/assistant.md`（mtime 缓存 + 内置降级 + warning）；`context.py` 只读项目产物组装 3 层结构 + 4 档裁剪上下文（人设+Bible / 事实块 / 对话窗口 / 提问），token 预算按固定档位裁剪、正文头尾保留；**R28** `snapshot(span=)` 增段落渲染分支：段落原文+前后段窗口+命中 issue（evidence 子串取离锚点最近命中，定位不到只给类型/改法），正文预算按档位 1/3 折算 600–2400 字，`build_prompt` 回传 `context_mode/budget_tier`；`cards.py` 确定性卡片（质检扣分/问题清单按大中小改排序/版本对比/正向实测），阈值全部 import 自 `pipeline/ai_taste.py`，缺口（破折号密度/面板数字）明示；`service.py` 编排（输入校验 → 锚点校验 → 章节解析 → 组装 → LLM 调用 → 失败降级留痕 → 输出合规 → 落库），**R28** 锚点随消息 `extra.anchor` 落库并在响应回传 `anchor_stale/context_mode/budget_tier`；`inline_apply.py`（R28）应用建议：message_id 回读校验 → 单段/跨段校验 → `settle.json kind=inline` 结算 → 基座 `apply_inline_text(source=inline)`，同 token 同文本重放、不同文本 409，写盘失败回滚账本与扣费 |
 | `db/` | **MySQL 数据层包**（拆分自原 db.py 1409 行）：`__init__.py` 统一 re-export（导入期不建表、不连库，初始化由 lifespan/CLI/测试入口显式调用）；`base.py` 连接池/事务/表结构 DDL（style_roles.reference_text、skills 系列表 applicable_stages、统一表 `skills` 幂等迁移；**REQ-后台开关管理** 新增 `sys_config`/`sys_config_log` 表 + 启动初始化挂 seed；**小墨AI** 新增 `conversations`/`messages` 表）；`users.py` 用户/密码/代理返佣/认证/会话/余额/管理统计；`projects.py` 项目归属/退款；`skills.py` 技能域（**统一读写 `skills` 表**，platform/user/market 三源 + applicable_stages/version/market_id 透传，旧表保留不回写）；`style_roles.py` 风格角色/挂载/种子化（挂载技能经 `skills` 表按 source 解析）；`teardowns.py` 拆书库；`assistant.py` 小墨AI 会话/消息（会话 CRUD + 消息追加/分页/最近 N 轮，SQL 参数化；**R28** 新增 `list_messages_by_anchor`：`JSON_EXTRACT(extra,'$.anchor.ch')` 过滤本章段落问答，仅读不加索引）；`traces.py` agent_trace 全链路快照（MysqlTraceSink 落库/按 trace·project·user 查询/聚合统计 + P2-4 `_aggregate_quality` 纯函数与 `quality_report` 报表接口；**P0-5（2026-10-18）** `_aggregate_quality` 增 `chapter_status` 每章色块聚合——红=未过/绿=hook≥4/黄=自动重写/灰=通过，`quality_report` 查询带出 step_name 供解析章号）；**`config.py`（REQ-后台开关管理）** FEATURE_FLAGS→`sys_config` 幂等种子同步（新增开关自动入表）/`sys_config_log` 审计/`coerce_config_type` 类型转换/`flag_type`/`json_default`/`SELECT_ENUMS` 枚举/`list_configs`/`update_configs`，`FLAG_MODULES` 含 assistant |
+| `db/base.py`（R34 批次 0） | 预置 `_TOPIC_PROPOSALS`/`_ASSET_PACKS`/`_EXPORT_PRESETS` 三个幂等 DDL 常量，并加入 `_run_schema_ddl()` 元组（只加常量不加元组不会建表） |
 | `secret_encrypt.py` | BYOK Key Fernet 加密（`enc:v1:` 前缀） |
 | `pricing.py` | 定价（统一 3 元/万字、赠金/封面次数） |
 | `settle_ledger.py` | **v2 版本级结算账本（REQ-Agent用户化 阶段 0.5，2026-10-25，P0 资金链路）**：计费单元从「全书累计 AI 字数差 + target 封顶」反转为「一个产物版本一次结算、按该版本实际生成字数」；`settle_version`（幂等键 `{kind}:{key}:v{v}`，重启/重入不双扣）/`settle_product`（outline/world/volume 暂无版本库时的内容摘要+序号自增临时幂等）/`settle_chapter_versions`（写前快照 → 只结算新增版本，`source=user` 不计费、`legacy` 不补扣）/`settle_legacy`（存量兜底一次）/`migrate_v1`（v1 基线只读迁移不重扣）；先原子落账本再扣费（Windows `os.replace` 重试 + 直写回退）、余额不足扣到 0 并记 `debt.json` 不自动补扣、`user_llm` 应扣 0 仍写条目供审计；账本 `settle.json` 上限 500 条按插入顺序淘汰；**阶段1B（2026-10-25）** `settle_chapter_versions` 返回体补 `words` 键（run 侧写 billed_words 准确统计，加键不破坏既有结构） |
@@ -191,11 +194,13 @@
 | `routers/admin.py` | 站长后台（9 板块，含 /api/admin/quality-report 质量报表；**REQ-后台开关管理** `GET/PUT /api/admin/config` 生成引擎开关管理：key 白名单 + 类型/范围/select 枚举校验 + 审计，`_RANGE_RULES` 范围表、`_validate_config_items` 校验纯函数、`_serialize_config_row` 序列化（含 min/max 下发）；**2026-10-30 修复** PUT 返回本次涉及行的库快照 `items` 供前端按库为真值回填） |
 | `routers/assistant.py` | **小墨AI（REQ-小墨AI 一期）**：`POST/GET /api/projects/{id}/assistant/conversations`（建/列）、`GET .../conversations/{cid}`（详情+消息分页）、`POST .../conversations/{cid}/messages`（发消息，body 增 R28 `anchor{ch,start,end,text_sha,issue_refs}`）、`GET .../conversations/{cid}/anchor-messages?ch=`（R28 段落历史问答）、`DELETE .../conversations/{cid}`；全部 `_require_user` + `_check_project_access` + 会话归属校验 |
 
+| `routers/topics.py` `projects_polish.py` `projects_archive.py` `outline_lint.py` `projects_export.py` `assets.py` | **R34 批次 0 空路由占位（R35/R36/R37/R38/R42/R41）**：只含 `from ..core import *`，无任何路由装饰器；由 `server.py` 导入登记，后续功能会话各自只改对应文件 |
 ## webapp/frontend/src/（Vue3 前端源码）
 
 | 路径 | 职责 |
 |---|---|
 | `main.js` / `App.vue` | 应用入口/根组件 |
+| `vite.config.js` | Vite 配置：dev 端口 5173；**R34 批次 0** 支持 `VITE_PROXY_TARGET` 覆盖 `/api` 代理目标（仅 dev，不影响生产构建） |
 | `router/index.js` | 路由表 |
 | `stores/auth.js` | 登录态 Pinia store |
 | `stores/project.js` | 当前项目 Pinia store |

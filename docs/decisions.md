@@ -767,3 +767,22 @@
 **取舍**：迁移只改 provider/model/base_url 三个字段，其余配置逐字保留（避免整份 config 重写引入字段漂移）；`config.json` 里 provider 已为 deepseek 但 model 为空的项目不强制写死模型名——空值在 `_apply_provider_defaults` 时即回落 `deepseek-flash`，少改动即少风险。
 
 **单测**：`tests/test_default_llm_provider.py` 7 条（默认值、DeepSeek 端点/Key 补齐、LLMReq 默认、Ark→DeepSeek 判定、Ark base_url 清空且自定义端点保留、mock/他家跳过与幂等、写盘+备份+二次运行跳过）。
+
+## 2026-12-07 R34 批次 0 集成脚手架（feat/r34-scaffold）
+
+**决策**
+1. **R34 不交付用户功能，只做共享注册点预置**：R35–R43 九个需求都会改 `novel_gen/config.py`、`webapp/server.py`、`webapp/db/base.py` 三个共享文件；批次 0 一次性把它们收敛，后续功能会话不再互相撞这三个文件。本批次只建占位，不写业务逻辑。
+2. **开关数量以九篇子 TECH 实读为准，共 15 个**（R34 TECH 第五章的 11 个是总表早期版）：`topic_solution`（R35）；`polish_tiers`/`polish_rule_check`（R36）；`author_archive`（R37）；`outline_genre_templates`/`outline_lint`（R38）；`chapter_multiversion`/`style_fingerprint`（R39）；`consistency_alert_panel`/`memory_preview`（R40）；`asset_pack`（R41）；`export_preset`/`export_review`（R42）；`prompt_redaction`/`source_registry`（R43）。全部登记进 `FEATURE_FLAGS` + `NovelConfig`，默认 `False`。
+3. **`polish_rule_check` 默认值与 TECH-R36 不一致，按任务口径统一 False**：TECH-R36 将其标为「唯一的默认开启项」（被 `polish_tiers` 门控、零成本）。本批次验收要求「所有新开关默认关闭」，故置 False；因上层 `polish_tiers=False`，关闭态行为不变。R36 落地时可自行决定是否改回默认 True，届时属于 R36 的验收范围。
+4. **三张新表必须同时改两处**：`webapp/db/base.py` 的 DDL 常量 + `_run_schema_ddl()` 元组；只加常量不会建表。`topic_proposals`/`asset_packs` 字段按 TECH-R35/R41 的 DDL 表；`export_presets` 在 TECH-R42 只明确了 `rules_json` 内容，其余列取预设 CRUD 所需最小集（id/user_id/project_id/name/rules_json/时间），后续 R42 若需扩展字段由集成人集中处理。
+5. **空路由模块只登记导入、不注册路由**：`topics`/`projects_polish`/`projects_archive`/`outline_lint`/`projects_export`/`assets` 六个文件只含 `from ..core import *`；`server.py` 导入它们后 OpenAPI 路由数与改动前一致（183 条 APIRoute / 161 个唯一路径 / 187 条总路由）。R40（扩展 `projects_consistency.py`）、R43（并入既有设置页）、R39（扩展 `projects_generation.py`）不新建路由文件，故不建占位。
+6. **预建两个代码包占位**：`novel_gen/pipeline/polish/`（R36）与 `novel_gen/assets/`（R41），仅 `__init__.py`；R37 的 `projects/{id}/materials/`、R41 的 `assets/{user_id}/{ap_id}/` 属运行时数据目录，不建入库占位。
+7. **`vite.config.js` 支持 `VITE_PROXY_TARGET`**：多工作树并行时 dev 代理可指向各自后端端口；仅影响 dev server，生产构建产物不变。
+
+**踩坑 / 边界**
+- 开关表在 R34 TECH 与九篇子 TECH 之间存在增量（`outline_lint`/`style_fingerprint`/`memory_preview`/`source_registry` 未进 R34 总表），以子 TECH 为准逐个核对，避免漏注册。
+- DDL 里的 `created_at/updated_at` 按 TECH 写 `DATETIME`（既有表多用 `DOUBLE` epoch）；新表由新功能独占，不强行对齐旧表类型，避免与 TECH 字段定义冲突。
+- 路由注册顺序：本批次空模块无路由，顺序不影响匹配；后续若出现 `/chapters/{no}` 一类通配路径，仍需遵循「具体路径先于通配」的既有约定。
+
+**验收**：P0（`test_settle`/`test_encrypt`）+ 受影响用例 29 passed；全量 1887 passed / 12 failed，其中 10 个在未改动 `origin/devtest` 基线上同样失败（admin 种子缺失、skills 种子缺失、`state_views` 既有断言），另 2 个为 Windows `os.replace` 文件锁瞬时错误（基线单跑同样复现），无新增基线下降。三张新表在 `mozao_r34` 建表成功且重复执行幂等。
+

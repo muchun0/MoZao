@@ -222,6 +222,55 @@ FEATURE_FLAGS: list[FeatureFlag] = [
                 "单项目每日 Agent run 启动上限（0=不限）：旧 REGEN_DAILY_LIMIT（每日 10 次免费重写）"
                 "随 9 个旧接口删除后防滥用只剩并发守卫，此开关按日兜底防误触/脚本刷量导致的意外扣费"
                 "（UX 评审 F2）"),
+    # ---- R34 批次 0：R35–R43 新能力开关预注册（默认全关；关闭态与当前行为逐字一致）----
+    # R35 选题方案与价值验证
+    FeatureFlag("writing", "topic_solution", False,
+                "选题方案卡（REQ-R35）：新建弹窗「说一句想法」→ 方案卡 → 可行性验证 → 落地建书；"
+                "False=保持当前空表单，/api/topics/* 404"),
+    # R36 分层润色与选句批注核销
+    FeatureFlag("review", "polish_tiers", False,
+                "分层润色与批注核销（REQ-R36）：L1/L2/L3 档位 + 选句批注 + 核销台账；"
+                "False=整章润色保持一刀切，/polish/* 404"),
+    FeatureFlag("review", "polish_rule_check", False,
+                "润色规则层检查（REQ-R36）：仅在 polish_tiers 开启时生效；本批次统一按「新开关默认关」置 False，"
+                "R36 落地时可按 TECH-R36 决定是否改为默认 True"),
+    # R37 设定档案开放与素材库
+    FeatureFlag("memory", "author_archive", False,
+                "设定档案与素材库（REQ-R37）：档案浏览/维护/检索 + 素材导入导出；"
+                "False=设定页只读隐藏，/archive、/materials 404"),
+    # R38 文体适配大纲与节奏可视化
+    FeatureFlag("writing", "outline_genre_templates", False,
+                "体裁大纲模板（REQ-R38）：模板选择器 + 分层大纲；False=仅小说三幕结构"),
+    FeatureFlag("review", "outline_lint", False,
+                "大纲结构校验（REQ-R38）：确定性规则 + 一次语义审读落 outline_lint.json；"
+                "False=不生成、校验接口 404"),
+    # R39 正文可控生成与多版并行
+    FeatureFlag("writing", "chapter_multiversion", False,
+                "正文多版并行（REQ-R39）：功能/基调/视角参数 + 2–3 版候选；"
+                "False=versions 强制 1，走现有单版路径"),
+    FeatureFlag("review", "style_fingerprint", False,
+                "文风指纹与漂移（REQ-R39）：确定性计算风格指纹与漂移报告；False=不计算不展示"),
+    # R40 一致性告警与可干预闭环
+    FeatureFlag("memory", "consistency_alert_panel", False,
+                "写作期一致性告警（REQ-R40）：/consistency/alerts 投影 + 误报标记 + 影响面；"
+                "False=抽屉隐藏、新增接口 404"),
+    FeatureFlag("memory", "memory_preview", False,
+                "记忆装配预览（REQ-R40）：/chapters/{no}/memory-preview 只读预览；False=不提供预览"),
+    # R41 创作资产包跨书复用
+    FeatureFlag("memory", "asset_pack", False,
+                "创作资产包（REQ-R41）：四类资产沉淀 + 跨书调用 + .mzpack 导入导出；"
+                "False=资产页不可见、接口 404"),
+    # R42 发布导出增强与复盘
+    FeatureFlag("writing", "export_preset", False,
+                "平台版式导出预设（REQ-R42）：预设应用 + 发布包打包；False=现有四种导出不变"),
+    FeatureFlag("writing", "export_review", False,
+                "导出复盘（REQ-R42）：阅读数据 CSV 导入与曲线；False=复盘入口隐藏、导入接口 404"),
+    # R43 隐私脱敏与来源合规
+    FeatureFlag("writing", "prompt_redaction", False,
+                "提示词脱敏（REQ-R43）：LLM 唯一出口包装层按档位脱敏；"
+                "False=factory 返回未包装实例，请求体与当前逐字符一致"),
+    FeatureFlag("memory", "source_registry", False,
+                "素材来源登记（REQ-R43）：materials 增来源字段与导出清单；False=素材不显示来源字段"),
 ]
 
 
@@ -529,6 +578,22 @@ class NovelConfig:
     version_limit_world: int = feature_default("version_limit_world")        # 世界观版本上限
     unified_generate: bool = feature_default("unified_generate")             # Agent 统一入口全局回退开关（阶段1B）
     agent_run_daily_limit: int = feature_default("agent_run_daily_limit")    # 单项目每日 Agent run 上限（0=不限，P2-F2）
+    # ---- R34 批次 0：R35–R43 新能力开关（默认全关；关闭态与当前行为逐字一致）----
+    topic_solution: bool = feature_default("topic_solution")                    # R35 选题方案卡
+    polish_tiers: bool = feature_default("polish_tiers")                        # R36 分层润色
+    polish_rule_check: bool = feature_default("polish_rule_check")              # R36 润色规则层检查（受 polish_tiers 门控）
+    author_archive: bool = feature_default("author_archive")                    # R37 设定档案与素材库
+    outline_genre_templates: bool = feature_default("outline_genre_templates")  # R38 体裁大纲模板
+    outline_lint: bool = feature_default("outline_lint")                        # R38 大纲结构校验
+    chapter_multiversion: bool = feature_default("chapter_multiversion")        # R39 正文多版并行
+    style_fingerprint: bool = feature_default("style_fingerprint")              # R39 文风指纹与漂移
+    consistency_alert_panel: bool = feature_default("consistency_alert_panel")  # R40 写作期一致性告警
+    memory_preview: bool = feature_default("memory_preview")                    # R40 记忆装配预览
+    asset_pack: bool = feature_default("asset_pack")                            # R41 创作资产包
+    export_preset: bool = feature_default("export_preset")                      # R42 导出预设
+    export_review: bool = feature_default("export_review")                      # R42 导出复盘
+    prompt_redaction: bool = feature_default("prompt_redaction")                # R43 提示词脱敏
+    source_registry: bool = feature_default("source_registry")                  # R43 素材来源登记
     agent_guard: AgentGuardConfig = field(default_factory=AgentGuardConfig)  # 生产级加固配置
 
     @property

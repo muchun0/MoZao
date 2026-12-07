@@ -5,6 +5,8 @@
     <span class="sep">|</span>
     <button class="item" @mousedown.prevent="$emit('expand')">扩写</button>
     <span class="sep">|</span>
+    <button class="item" @mousedown.prevent="$emit('annotate')">批注</button>
+    <span class="sep">|</span>
     <button class="item ask" @mousedown.prevent="$emit('ask')">问小墨</button>
   </div>
 </template>
@@ -17,10 +19,10 @@ const props = defineProps({
   x: { type: Number, default: 0 },
   y: { type: Number, default: 0 },
 })
-defineEmits(['rewrite', 'expand', 'ask'])
+defineEmits(['rewrite', 'expand', 'annotate', 'ask'])
 
 const style = computed(() => {
-  const w = 186
+  const w = 248
   const left = Math.min(Math.max(8, props.x - w / 2), window.innerWidth - w - 8)
   const top = Math.min(Math.max(8, props.y), window.innerHeight - 56)
   return { left: `${left}px`, top: `${top}px`, width: `${w}px` }

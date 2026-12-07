@@ -15,6 +15,7 @@
         <span v-if="dirty" class="ed-dirty">未保存</span>
         <el-button size="small" :loading="saving" :disabled="!dirty" @click="$emit('save')">保存</el-button>
         <el-button size="small" @click="$emit('versions')">版本</el-button>
+        <el-button size="small" @click="$emit('polish')">润色</el-button>
         <el-button size="small" type="primary" :loading="busy" @click="$emit('continue')">
           续写 <span class="kbd">Ctrl+Enter</span>
         </el-button>
@@ -44,7 +45,7 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:modelValue', 'select', 'save', 'back', 'versions', 'continue'])
+const emit = defineEmits(['update:modelValue', 'select', 'save', 'back', 'versions', 'continue', 'polish'])
 
 const taRef = ref(null)
 const dirty = computed(() => props.modelValue !== props.serverContent)

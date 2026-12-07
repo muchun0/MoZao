@@ -29,6 +29,7 @@ from .assistant_billing import *  # noqa: F401,F403
 from .traces import *  # noqa: F401,F403
 from .config import *  # noqa: F401,F403
 from .assets import *  # noqa: F401,F403
+from .export_presets import *  # noqa: F401,F403
 
 # 本包只做导出，导入期不建表、不连库、不灌数据（历史副作用已移除）。
 # 建表与默认配置由调用方显式执行：init_schema() + seed_defaults()。

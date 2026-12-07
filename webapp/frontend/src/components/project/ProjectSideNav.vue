@@ -34,6 +34,9 @@ const props = defineProps({
   authorArchive: { type: Boolean, default: false },
   // R41：创作资产包入口随 asset_pack 开关显示/隐藏
   assetPack: { type: Boolean, default: false },
+  // R42：发布导出/复盘入口随 export_preset / export_review 开关显示/隐藏
+  exportPreset: { type: Boolean, default: false },
+  exportReview: { type: Boolean, default: false },
 })
 defineEmits(['update:modelValue'])
 
@@ -51,6 +54,7 @@ const ICONS = {
   plan: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M3 10h18"/><circle cx="14" cy="15" r="1.6"/></svg>`,
   archive: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M10 13h4"/></svg>`,
   asset: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8l9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>`,
+  export: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
 }
 
 const groups = computed(() => [
@@ -70,6 +74,8 @@ const groups = computed(() => [
       { key: 'graph', name: '人物设定', icon: ICONS.graph },
       ...(props.authorArchive ? [{ key: 'archive', name: '设定档案', icon: ICONS.archive }] : []),
       ...(props.assetPack ? [{ key: 'assets', name: '创作资产', icon: ICONS.asset }] : []),
+      ...((props.exportPreset || props.exportReview)
+        ? [{ key: 'export', name: '发布导出', icon: ICONS.export }] : []),
     ],
   },
   {

@@ -9,7 +9,10 @@
                    @save="save" @back="$router.push(`/project/${pid}`)"
                    @versions="versionsDialog = true" @continue="generate('continue')"
                    @polish="openPolishPanel" @select="onSelect" />
-    <WritingSidebar :pid="pid" :ch="currentNo" @jump="switchChapter" @open-search="openSearchHit" />
+    <WritingSidebar :pid="pid" :ch="currentNo"
+                    :consistency="!!features.consistency_alert_panel"
+                    :memory-preview="!!features.memory_preview"
+                    @jump="switchChapter" @open-search="openSearchHit" @rewrite="goRewrite" />
     <div class="right">
       <!-- R28：小墨段落浮层与右栏 tab 互斥（打开时暂隐） -->
       <AssistantDock v-if="dock.open" :pid="pid" :chapter-no="currentNo"
@@ -75,9 +78,10 @@
 
 <script setup>
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChapters, getChapter, updateChapterContent, createChapter } from '../api/novel'
+import { getProject } from '../api/project'
 import { inlineGenerate, inlineAdopt, getInlineDrafts, getInlineEstimate,
   contentHash, newClientToken } from '../api/inline'
 import { generateDirections as apiGenerateDirections,
@@ -98,7 +102,9 @@ import AssistantDock from '../components/write/AssistantDock.vue'
 import VersionDialog from '../components/VersionDialog.vue'
 
 const route = useRoute()
+const router = useRouter()
 const pid = String(route.params.id)
+const features = ref({})
 const editorRef = ref(null)
 const chapters = ref([])
 const currentNo = ref(0)
@@ -242,7 +248,24 @@ async function switchChapter(no) {
   return true
 }
 
+// R40：项目开关决定侧栏是否出现「告警」页签；失败时保持默认隐藏
+async function loadFeatures() {
+  try {
+    const p = await getProject(pid)
+    features.value = p?.features || {}
+  } catch {
+    features.value = {}
+  }
+}
+
+// 影响面里的「从第 N 章起重写」交给项目页既有 Agent 区间重写流程（含旧章门禁）
+function goRewrite(fromCh) {
+  const from = Number(fromCh) || 0
+  if (from > 0) router.push({ path: `/project/${pid}`, query: { regen_from: from } })
+}
+
 onMounted(async () => {
+  loadFeatures()
   try {
     await loadChapters()
   } catch (e) {

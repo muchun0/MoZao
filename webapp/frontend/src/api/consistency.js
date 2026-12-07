@@ -38,3 +38,22 @@ export const mergeProposal = (pid, proposalId, payload = {}) =>
 
 export const rejectProposal = (pid, proposalId, payload = {}) =>
   request.post(`/projects/${pid}/proposals/${proposalId}/reject`, payload)
+
+// R40 写作期一致性告警（只读投影；开关关闭时后端返回 404，前端据此隐藏面板）
+export const getChapterAlerts = (pid, ch, params = {}) =>
+  request.get(`/projects/${pid}/consistency/alerts`, { params: { ch, ...params } })
+
+export const getAlertEvidence = (pid, aid) =>
+  request.get(`/projects/${pid}/consistency/alerts/${encodeURIComponent(aid)}/evidence`)
+
+export const ignoreAlert = (pid, aid, payload = {}) =>
+  request.post(`/projects/${pid}/consistency/alerts/${encodeURIComponent(aid)}/ignore`, payload)
+
+export const getConsistencyImpact = (pid, payload) =>
+  request.post(`/projects/${pid}/consistency/impact`, payload)
+
+export const getMemoryPreview = (pid, ch, params = {}) =>
+  request.get(`/projects/${pid}/chapters/${ch}/memory-preview`, { params })
+
+export const recordRejected = (pid, ch, payload) =>
+  request.post(`/projects/${pid}/chapters/${ch}/rejected`, payload)

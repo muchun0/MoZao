@@ -13,6 +13,8 @@ export const SIDEBAR_TABS = [
   { key: 'characters', label: '人物', short: '人' },
   { key: 'foreshadow', label: '伏笔', short: '伏' },
   { key: 'settings', label: '设定', short: '设' },
+  // R40：仅在 consistency_alert_panel 开启时由组件过滤显示
+  { key: 'alerts', label: '告警', short: '警' },
   { key: 'search', label: '搜索', short: '搜' },
 ]
 

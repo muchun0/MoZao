@@ -1266,7 +1266,13 @@ async function doImport() {
   } finally { reimporting.value = false }
 }
 
-onMounted(() => { document.addEventListener('mousedown', onDocMouseDown); loadAll() })
+onMounted(() => {
+  document.addEventListener('mousedown', onDocMouseDown)
+  loadAll()
+  // R40：从写作页「影响面」跳来时，直接打开章节写手的区间重写并带好起点
+  const regenFrom = Number(route.query.regen_from || 0)
+  if (regenFrom > 0) goAgentRewrite({ from_ch: regenFrom })
+})
 onUnmounted(() => { document.removeEventListener('mousedown', onDocMouseDown); if (pollTimer) clearInterval(pollTimer) })
 </script>
 

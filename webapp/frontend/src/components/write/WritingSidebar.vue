@@ -5,7 +5,7 @@
          :style="open ? { width: `${width}px` } : null">
     <!-- 收起态：只留一个入口，点开后再在顶部选页签；不再把 6 个页签压成竖排单字 -->
     <nav v-if="!open" class="rail">
-      <button class="rail-btn rail-open" title="展开参考侧栏（本章上下文 / 大纲 / 人物 / 伏笔 / 设定 / 检索）" @click="expand()">
+      <button class="rail-btn rail-open" title="展开参考侧栏（本章上下文 / 大纲 / 人物 / 伏笔 / 设定 / 告警 / 检索）" @click="expand()">
         <span class="rail-text">参考</span>
         <span v-if="badgeTotal" class="dot" :class="badgeClass">{{ badgeTotal }}</span>
       </button>
@@ -13,7 +13,7 @@
 
     <template v-else>
       <header class="ws-head">
-        <button v-for="t in SIDEBAR_TABS" :key="t.key" class="ws-tab"
+        <button v-for="t in visibleTabs" :key="t.key" class="ws-tab"
                 :class="{ on: tab === t.key }" :title="t.label" @click="pick(t.key)">
           {{ t.label }}
           <span v-if="t.key === 'foreshadow' && badgeTotal" class="dot" :class="badgeClass">
@@ -31,6 +31,9 @@
           <SidebarCharacters v-else-if="tab === 'characters'" :pid="pid" />
           <SidebarForeshadow v-else-if="tab === 'foreshadow'" :pid="pid" @jump="jump" />
           <SidebarSettings v-else-if="tab === 'settings'" :pid="pid" />
+          <ConsistencyAlertPanel v-else-if="tab === 'alerts'" :pid="pid" :ch="ch"
+                                 :memory-preview="memoryPreview" @jump="jump"
+                                 @rewrite="from => emit('rewrite', from)" />
           <StorySearch v-else :pid="pid" @open="hit => emit('open-search', hit)" />
         </KeepAlive>
       </div>
@@ -54,18 +57,32 @@ import SidebarCharacters from './sidebar/SidebarCharacters.vue'
 import SidebarForeshadow from './sidebar/SidebarForeshadow.vue'
 import SidebarSettings from './sidebar/SidebarSettings.vue'
 import StorySearch from './StorySearch.vue'
+import ConsistencyAlertPanel from '../consistency/ConsistencyAlertPanel.vue'
 
 const props = defineProps({
   pid: { type: String, required: true },
   ch: { type: Number, default: 0 },
+  // R40：开关关闭时侧栏不出现「告警」页签
+  consistency: { type: Boolean, default: false },
+  memoryPreview: { type: Boolean, default: false },
 })
-const emit = defineEmits(['jump', 'open-search'])
+const emit = defineEmits(['jump', 'open-search', 'rewrite'])
 
 const state = ref(readSidebarState(globalThis.localStorage))
 const open = computed(() => state.value.open)
 const tab = computed(() => state.value.tab)
 const width = computed(() => clampSidebarWidth(state.value.width))
+const visibleTabs = computed(() =>
+  props.consistency ? SIDEBAR_TABS : SIDEBAR_TABS.filter(t => t.key !== 'alerts'))
 const narrow = ref(false)
+
+// 开关关闭后如果记忆里的当前页签是「告警」，回退到本章，避免空白
+watch(() => props.consistency, (on) => {
+  if (!on && state.value.tab === 'alerts') {
+    state.value.tab = 'chapter'
+    persist()
+  }
+})
 
 const context = ref(null)
 const ctxLoading = ref(false)

@@ -843,3 +843,27 @@
 - 前端入口由 `GET /api/projects/{id}` 返回的 `features.author_archive` 控制；直接访问接口时后端统一 404，自然隐藏。
 
 **验收**：新增 `tests/test_author_archive.py` 12 条（索引幂等、开关关闭 404/钩子空操作、增改删 409、合并走 canon、上传白名单/2MB/路径穿越、风险扫描、导出再导入一致、docx 冒烟导入→采纳 3 人→章末重建→提及定位、无第二状态文件）。`pytest -m p0` 153 passed / 3 skipped；相关回归（特征开关/设定卡/体检/章末账本/e2e 冒烟/状态视图/canon/版本库）235 passed / 4 skipped；R37 单测 12 passed；前端 `npm run build` 通过；`git diff origin/devtest -- requirements.txt Dockerfile` 为空，`git status` 无 `webapp/frontend/dist`。
+
+
+## 2026-12-07 R40 一致性告警与可干预闭环（feat/r40-consistency-alerts）
+
+**背景**：REQ-R40 / TECH-R40。在 R35/R36/R37 已合入的 `devtest` 上落位 FR-1～FR-6：写作期告警侧栏、证据双定位、设定修改影响面、生效验证、批注闭环（轻量）、误报标记（轻量）。
+
+**决策**
+1. **告警是读时投影，不新增判定算法**：`novel_gen/pipeline/consistency_alerts.py` 只汇合既有结论——`book_facts.BookFacts`（内部 `state/conflict_rules` 五规则）、`plan_graph.diff`、`consistency_report`（章节质检/全书校验）、`reader_ledger` 伏笔状态机与 `state/graph.validate`；按章过滤、严重度分级（high→fatal / medium→major / 其余→minor）、双端定位、aid 去重。小问题默认折叠，不冒充冲突。
+2. **aid 稳定口径**：`aid = "{ch}-{aid_hash}"`，`aid_hash = sha1(kind + 章号 + 规范化证据片段)`；规范化只去空白与中英文标点并转小写，保证同问题复检同 id。ignore 文件同时存 `aid` 与 `aid_hash`，按 `aid` 幂等。
+3. **影响面以 `chapter_staleness` 为唯一权威**：`build_impact` 先取 `build_chapter_staleness` 的 `stale_chapters / regenerate_from`，graph/plan 的 `impact()` 只用来补每章原因；stale 有结论时受影响章节严格等于 stale 集合，避免「告警说 A、门禁说 B」。前端「从第 N 章起重写」只跳项目页并带 `regen_from`，由既有 Agent 区间重写与旧章门禁接管。
+4. **记忆预览直接复用生成期装配**：`build_memory_preview` 调用 `Memory.build_context` 后按 `\n\n` 切块，标注强约束/普通区与 entity 命中；不实例化 `ChapterWriter`、不产生 LLM 调用、不写盘，因此不会出现「预览一套、生成一套」。
+5. **拒绝清单仍是 R36 唯一写入口**：R40 只调用 `polish.session.record_rejection(scope="consistency")`，不新建第二个拒绝文件或写函数；同章内联生成在 `webapp/inline_prompt.py::_rejected_block` 读取该 scope 并注入「作者已明确拒绝」块，开关关闭时返回空串、提示词逐字不变。
+6. **两个开关各自 404、侧栏自然隐藏**：`consistency_alert_panel` 门控告警/证据/忽略/影响面/拒绝五个接口，`memory_preview` 单独门控预览接口；项目详情 `features` 下发两个布尔值，`WritingSidebar` 仅在开启时渲染「告警」页签，记忆里残留的告警页签自动回退本章。
+7. **账本异常按 kind 降级**：每个来源单独 try/except，失败写入 `unavailable[{kind, reason}]` 并 `logger.exception` 留痕，其余来源照常返回；不因某本账损坏整页报错。
+
+**踩坑 / 边界**
+- `BookFacts.violation_list()` 受 `conflict_guard` 门控；R40 是独立只读视图，投影时用 `dataclasses.replace(cfg, conflict_guard=True)` 读取，不改变生成链路的开关语义（写前是否注入仍由 `conflict_guard` 决定）。
+- `CanonGraph.validate()` 返回 `{ok, issues, counts, version}` 而非 issue 列表；投影侧取 `issues`，且只在 `state_graph_v2` 开启时启用，避免关闭态制造结构噪音。
+- 对照证据定位顺序必须是「指定对照章 → 本章 → 有界回扫」；若先查本章，死亡章证据会被本章同名片段抢占，双端定位退化成单端。
+- R2 已有 `components/consistency/ConsistencyPanel.vue`（全书体检）；R40 新建**不同文件** `ConsistencyAlertPanel.vue`，避免覆盖 R2 面板。
+- Windows `os.replace` 仍有瞬时 `WinError 5`：全量测试默认 C 盘临时目录会偶发两例原子写失败，改用 `--basetemp=D:\...` 后 1948 passed；与本次改动无关，属既有环境坑。
+- 数据库用例需显式 `DB_NAME=mozao_r40` 并从 `mozao` 复制种子（admin/skills），否则空库会报 `admin is None`；不碰主库与 docker compose。
+
+**验收**：新增 `tests/test_consistency_alerts.py` 6 条（第 32 章死亡/第 40 章再出场 → 1 条 death_state → ignore → 复检为空；aid 稳定性；影响面与 stale 逐章一致；记忆预览只读且命中设定；拒绝清单单写入口 + 提示词注入；账本损坏按 kind 降级）。相关回归 242 passed；全量 `1948 passed`（`mozao_r40` + `--basetemp=D:\pytest-r40-full`）；前端 `npm run build` 通过；`git diff origin/devtest -- requirements.txt Dockerfile` 为空，`git status` 无 `webapp/frontend/dist`。

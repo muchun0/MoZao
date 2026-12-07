@@ -47,6 +47,28 @@ def _plan_card(plan: dict) -> str:
     return "\n".join(f"{label}：{plan[key]}" for key, label in fields if plan.get(key))
 
 
+def _rejected_block(store, cfg, ch_no: int) -> str:
+    """R40 FR-5：同章批注拒绝清单 → 本次生成先过滤（只读，开关关闭返回空串）。"""
+    if not bool(getattr(cfg, "consistency_alert_panel", False)):
+        return ""
+    try:
+        from novel_gen.pipeline.polish.session import load_rejected
+        rows = [r for r in load_rejected(store)
+                if int(r.get("ch") or 0) == int(ch_no)
+                and str(r.get("scope") or "") == "consistency"]
+    except Exception:
+        logger.warning("一致性拒绝清单读取失败（降级不注入）: ch=%s", ch_no)
+        return ""
+    lines = []
+    for r in rows[-5:]:
+        text = str(r.get("original") or "").strip()
+        if text:
+            lines.append(f"- 不要写：{text[:120]}")
+    if not lines:
+        return ""
+    return ("【作者已明确拒绝的表达（本次候选不得出现同类写法）】\n" + "\n".join(lines))[:600]
+
+
 def _memory_context(store, ch_no: int, goal: str, cfg) -> str:
     """复用 Memory.build_context；超预算只截尾部（保留强约束区），不改装配结构。"""
     try:
@@ -103,6 +125,9 @@ def build_prompt(store, cfg, chapter, req: dict) -> tuple[str, str]:
     ctx = _memory_context(store, chapter.no, str(plan.get("goal") or ""), cfg)
     if ctx:
         user_parts.append("【本书设定与前文】\n" + ctx)
+    rejected = _rejected_block(store, cfg, chapter.no)
+    if rejected:
+        user_parts.append(rejected)
     if selected:
         user_parts.append("【选中原文】\n" + selected)
     near = (f"【光标前文】\n{before}" if before else "") + \

@@ -148,7 +148,7 @@
 | `style_roles.py` | 风格角色 | 风格师增删改 + 技能挂载 + `reference_text` 范文透传（P2-1） |
 | `projects_base.py` | 项目管理 | 列表/创建/详情/退费/归档/克隆/删除/下载（8）；建书快照 `style_role_reference` 进 config（P2-1） |
 | `projects_outline.py` | 大纲 | 三级大纲/快照/差异（6）；`/outline/regenerate` 已删除，统一走 agent-runs `architect.outline` |
-| `projects_chapters.py` | 章节 | 章节 CRUD/审校/扩写（10）；/review 返回 `final_review`（P2-2）；**REQ-双锚** `expand-selection` 注入风格范文+个人旧稿锚、`edit_chapter` 落 `user_edited` 人工修订标记；`/chapters/{n}/rewrite`、`/regenerate-from/{n}`、`/chapters/batch` 已删除，统一走 agent-runs |
+| `projects_chapters.py` | 章节 | 章节 CRUD/审校/扩写（10）；/review 返回 `final_review`（P2-2）；**REQ-双锚** `expand-selection` 注入风格范文+个人旧稿锚、`edit_chapter` 落 `user_edited` 人工修订标记；**R39** 增 `GET /chapters/{n}/versions/group/{group_id}`（候选组，开关 `chapter_multiversion` 关闭 404）与 `GET /style/fingerprint|drift`（开关 `style_fingerprint` 关闭 404）；版本列表/选择/删除允许「候选已生成但未顶稿（HEAD 为空）」的场景；`/chapters/{n}/rewrite`、`/regenerate-from/{n}`、`/chapters/batch` 已删除，统一走 agent-runs |
 | `projects_world.py` | 世界观 | 人物卡/世界观/锁定/调研/伏笔/封面（10） |
 | `projects_generation.py` | 生成控制 | **Agent 统一入口（唯一生成通道）**：`POST/GET /agent-runs`、`POST /agent-runs/{task_id}/stop`、`POST /agent-runs/estimate`（只读预估价，UX 评审 U2）、`GET/PUT /agent-prompts[/{agent}]`（人设不可变版本）、`/outline/candidates`、`/stop`（9）；业务全在 generate_service；旧生成接口（start/regenerate/rewrite/generate-outline/world-regenerate/volume-regenerate）已全部删除 |
 | `projects_versions.py` | 产物版本 | **阶段1C**：outline/world 版本列表（含每版计费金额）/选择版本 select/select-impact 影响面/两版评审 `GET .../versions/review`（审校+评审两视角评论，零 LLM，评价口径在 `pipeline/version_review.py`）（4）；chapter 版本在 projects_chapters |
@@ -282,6 +282,7 @@
 - **L3 风格裁判（S2.5）**：`manager.py` `_run_verify`（每 verify_every 章）末尾接 `_style_judge_l3`——LLM 比对最近章 vs 风格原点输出六维差异，漂移维度≥阈值写 verify_issues（触发再锚定信号）。
 - **远期大纲粗粒度（S3.6）**：`beat_gate.py` `compute_beat_coverage/assess_chapter` 增 `far_beats` 参数，远期节点不计 fail 分母（全远期 verdict=skip_far）；`stages.py` `_far_outline_beats` 从 key_nodes 取距当前>窗口节点，`outline_rolling_detail` 默认关。
 - **fail 章二级复核（S3.4）**：`stages.py` `_beat_fail_judge`（仅 beat_gate=fail 且开关开时 1 次 pointwise judge，anti-length、judge 异模型族，确认未兑现才进 L3）；模块级 `_parse_json_obj` 健壮 JSON 解析（REQ 11.7）。默认关（启用待人工标注集验证>80%）。
+- **R39 正文可控生成与多版并行（2026-12-08）**：`agent-runs` body 增 `generation_params={function,tone,pov,target_chars,versions(2|3),emphasis[]}`，`guard_generation_params` 在开关 `chapter_multiversion` 关闭时整段忽略（旧行为逐字不变）；`_generate_multiversion` 顺序生成 2–3 版候选，全部 `save_chapter(promote=False, group_id=...)` 复用既有 `chapter_versions.json`（**不建第二版本文件/表**），候选不顶稿、不跑章后账本；全部完成后一次 `settle_chapter_versions` 按各版实际字数计费，失败版回滚且不计费，选定后走既有 `sync_after_rewrite`。提示词注入仅当开关开启且参数非空（`stages._generation_params_block` 追加到 memory_context），`target_chars` 通过临时覆盖本次 run 独占的 `cfg.chapter_words` 生效。文风指纹/漂移在 `pipeline/style_fingerprint.py`（确定性零 LLM，原子写 `style_fingerprint.json`；章后增量更新、`GET /style/drift` 读时算）。
 
 ### 8.3 开关清单
 

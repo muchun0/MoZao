@@ -6,8 +6,19 @@
       <span class="rv-title">v{{ reviewView.v1 }} vs v{{ reviewView.v2 }}</span>
     </div>
 
+    <!-- R39 多版候选组：同一次请求的多版共用 group_id，可切换查看/对比/选定 -->
+    <div v-if="!reviewView && groups.length" class="ver-groups">
+      <el-radio-group v-model="groupFilter" size="small">
+        <el-radio-button value="">全部版本</el-radio-button>
+        <el-radio-button v-for="g in groups" :key="g.id" :value="g.id">
+          候选组 {{ shortGroup(g.id) }}（{{ g.count }} 版）
+        </el-radio-button>
+      </el-radio-group>
+      <span class="ver-groups-hint">同组为同一次多版生成，选定前不覆盖当前正文</span>
+    </div>
+
     <div v-if="!reviewView" class="ver-list">
-      <div v-for="v in versionList" :key="v.v" class="ver-item" :class="{ active: v.selected }">
+      <div v-for="v in displayVersions" :key="v.v" class="ver-item" :class="{ active: v.selected }">
         <!-- 第一层：版本号 + 状态徽章 + 生成时间 -->
         <div class="ver-head">
           <el-checkbox v-if="canCompare" class="ver-check" :model-value="compareSel.includes(v.v)"
@@ -22,6 +33,7 @@
             <el-tag v-else size="small" type="info">{{ sourceText(v.source) }}</el-tag>
             <!-- REQ-R23 P1-1：快照/导入前备份并入版本库后，用标签说明这一版是什么 -->
             <el-tag v-if="v.label" size="small" type="warning" effect="plain">{{ v.label }}</el-tag>
+            <el-tag v-if="v.group_id" size="small" type="info" effect="plain">候选组 {{ shortGroup(v.group_id) }}</el-tag>
           </div>
           <span v-if="v.ts" class="ver-ts">{{ fmtVerTime(v.ts) }}</span>
         </div>
@@ -147,6 +159,22 @@ const emit = defineEmits(['update:modelValue', 'changed', 'appeal'])
 const MAX_COMPARE_VERSIONS = 5
 
 const versionList = ref([])
+// R39 多版候选组筛选：group_id 由后端写入既有版本索引，前端只做展示过滤
+const groupFilter = ref('')
+const groups = computed(() => {
+  const map = new Map()
+  for (const v of versionList.value) {
+    if (!v.group_id) continue
+    const g = map.get(v.group_id) || { id: v.group_id, count: 0 }
+    g.count += 1
+    map.set(v.group_id, g)
+  }
+  return [...map.values()]
+})
+const displayVersions = computed(() => (groupFilter.value
+  ? versionList.value.filter((v) => String(v.group_id || '') === groupFilter.value)
+  : versionList.value))
+const shortGroup = (id) => String(id || '').slice(0, 4)
 const compareSel = ref([])   // 勾选待对比的两个版本号
 const reviewView = ref(null) // 评审接口响应（审校/评审两视角）
 const expanded = reactive({})  // 各版本改稿建议的折叠态（按版本号 v 记录）
@@ -191,6 +219,7 @@ async function load() {
   versionList.value = []
   compareSel.value = []
   reviewView.value = null
+  groupFilter.value = ''
   try {
     if (props.kind === 'chapter') {
       const res = await getChapterVersions(props.pid, props.chapterNo)
@@ -341,6 +370,14 @@ watch(() => [props.modelValue, props.chapterNo, props.kind], ([vis]) => {
 </script>
 
 <style scoped>
+.ver-groups {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.ver-groups-hint { font-size: 12px; color: var(--muted, #8a8f9c); }
 .ver-list { max-height: 55vh; overflow-y: auto; }
 .ver-item {
   padding: 12px 14px;

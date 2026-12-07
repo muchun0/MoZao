@@ -303,6 +303,9 @@ def project_detail(project_id: str, user: dict = Depends(_require_user)):
             "author_archive": bool(getattr(cfg, "author_archive", False)),
             "consistency_alert_panel": bool(getattr(cfg, "consistency_alert_panel", False)),
             "memory_preview": bool(getattr(cfg, "memory_preview", False)),
+            # R39：正文可控生成/多版并行、文风指纹与漂移入口
+            "chapter_multiversion": bool(getattr(cfg, "chapter_multiversion", False)),
+            "style_fingerprint": bool(getattr(cfg, "style_fingerprint", False)),
         },
         "state": state.to_dict(),
         "task_id": task_snap.get("task_id", ""),

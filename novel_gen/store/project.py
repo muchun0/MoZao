@@ -548,7 +548,9 @@ class ProjectStore:
                      promote: bool = True,
                      prev_chapters: Optional[list] = None,
                      unstable: bool = False,
-                     label: str = "") -> Optional[int]:
+                     label: str = "",
+                     group_id: str = "",
+                     emphasis: Optional[list] = None) -> Optional[int]:
         """章节正文版本化保存（REQ-章节版本化 + TECH-Agent用户化与版本化 阶段1A）。
 
         `versioned_product=True`（默认）→ 委托 `store/versioned.py` 的 `VersionedProduct`
@@ -561,6 +563,8 @@ class ProjectStore:
         档3：`unstable=True` 表示本章是在"已知前文不一致"下生成的，写入
         `upstream.unstable`（同文件同权威源，无新账本）。
         `label`：版本用途标签（R25 内联采纳记 `inline:adopt:<gen_id>`，供审计按 gen_id 关联）。
+        `group_id` / `emphasis`：R39 多版并行——同一次请求的多版候选共用 group_id，
+        只扩展现有 history 字段，不新建版本文件或版本表。
         """
         if self.versioned_enabled():
             if prev_chapters is None:
@@ -575,7 +579,8 @@ class ProjectStore:
                 str(chapter.no), chapter.to_dict(),
                 source=source or getattr(chapter, "source", "ai") or "ai",
                 quality=quality, promote=promote, limit=version_limit,
-                upstream=upstream or None, label=label)
+                upstream=upstream or None, label=label,
+                group_id=group_id, emphasis=emphasis)
         return self._save_chapter_legacy(chapter, source=source, version_limit=version_limit,
                                          quality=quality, promote=promote)
 

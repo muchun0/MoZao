@@ -84,6 +84,37 @@
             <div v-if="chapterScope === 'range'" class="field-aux">
               <el-checkbox v-model="toChOpen" size="small" @change="(v) => { if (v) toCh = 0 }">一直写到当前最后一章（到末尾）</el-checkbox>
             </div>
+
+            <!-- R39 正文可控生成与多版并行：仅单章 + 开关开启时可用 -->
+            <div v-if="multiversion && chapterScope === 'single'" class="r39-box">
+              <div class="field-label">可控生成</div>
+              <div class="field-row">
+                <span>版本数</span>
+                <el-radio-group v-model="mvVersions" size="small">
+                  <el-radio-button :value="1">单版</el-radio-button>
+                  <el-radio-button :value="2">2 版</el-radio-button>
+                  <el-radio-button :value="3">3 版</el-radio-button>
+                </el-radio-group>
+              </div>
+              <div class="r39-grid">
+                <el-select v-model="mvFunction" placeholder="段落功能" clearable size="small">
+                  <el-option v-for="x in R39_FUNCTIONS" :key="x" :label="x" :value="x" />
+                </el-select>
+                <el-select v-model="mvTone" placeholder="情绪基调" clearable size="small">
+                  <el-option v-for="x in R39_TONES" :key="x" :label="x" :value="x" />
+                </el-select>
+                <el-select v-model="mvPov" placeholder="叙事视角" clearable size="small">
+                  <el-option v-for="x in R39_POVS" :key="x" :label="x" :value="x" />
+                </el-select>
+                <el-input-number v-model="mvTarget" :min="100" :max="8000" :step="100"
+                                 size="small" controls-position="right" placeholder="目标字数" />
+              </div>
+              <el-input v-model="mvEmphasis" size="small" maxlength="160" show-word-limit
+                        placeholder="重点强调（逗号分隔，最多 4 项，每项 ≤40 字）" />
+              <p v-if="mvVersions > 1" class="field-aux">
+                将生成 {{ mvVersions }} 个候选版本，按各自实际生成字数分别计费；选定前不覆盖当前正文。
+              </p>
+            </div>
           </div>
 
           <div v-else-if="currentAgent.key === 'architect.volume'" class="stage-field">
@@ -195,6 +226,8 @@ const props = defineProps({
   // REQ-R23：外部入口（409 一致性门禁）不再自己二次提交重写，而是把人送到这里，
   // 用 presetRange 预填「章节写手 · 区间」，重写只在这里发生一次。
   presetRange: { type: Object, default: null },
+  // R39 正文可控生成与多版并行（后台开关关闭时不渲染面板）
+  multiversion: { type: Boolean, default: false },
 })
 const emit = defineEmits(['changed', 'recharge', 'started'])
 
@@ -232,6 +265,16 @@ const volNo = ref(1)
 const userPrompts = reactive({})
 const estimates = reactive({})
 const estimateErrors = reactive({})
+// R39 可控生成参数（仅 writer.chapter 单章；空值不提交，保持旧请求逐字不变）
+const R39_FUNCTIONS = ['环境烘托', '心理活动', '对话交锋', '动作场面', '信息交代', '过渡']
+const R39_TONES = ['压抑', '平静', '紧张', '爆发', '温情', '荒诞']
+const R39_POVS = ['第一人称', '第三人称限知', '全知']
+const mvVersions = ref(1)
+const mvFunction = ref('')
+const mvTone = ref('')
+const mvPov = ref('')
+const mvTarget = ref(null)
+const mvEmphasis = ref('')
 
 // 外部送来「从第X章起重写」时，切到章节写手 + 区间，并预填起止章（默认到末尾）
 watch(() => props.presetRange, (r) => {
@@ -307,13 +350,31 @@ function buildParams(agent) {
   return {}
 }
 
+// R39：只在开关开启 + 单章时提交可控参数；空参数返回 null（不发字段，旧行为不变）
+function buildGenerationParams(agent) {
+  if (!props.multiversion || agent !== 'writer.chapter' || chapterScope.value !== 'single') return null
+  const gp = {}
+  if (mvVersions.value > 1) gp.versions = mvVersions.value
+  if (mvFunction.value) gp.function = mvFunction.value
+  if (mvTone.value) gp.tone = mvTone.value
+  if (mvPov.value) gp.pov = mvPov.value
+  if (mvTarget.value) gp.target_chars = mvTarget.value
+  const emphasis = String(mvEmphasis.value || '')
+    .split(/[，,]/).map((s) => s.trim()).filter(Boolean).slice(0, 4)
+  if (emphasis.length) gp.emphasis = emphasis
+  return Object.keys(gp).length ? gp : null
+}
+
 function buildPayload(agent) {
-  return {
+  const payload = {
     agent,
     params: buildParams(agent),
     user_prompt: userPrompts[agent] || '',
     skill_ids: skillIds.value,
   }
+  const gp = buildGenerationParams(agent)
+  if (gp) payload.generation_params = gp
+  return payload
 }
 
 // 启动成功后的统一后续（直接启动与门禁弹窗放行共用）
@@ -469,7 +530,10 @@ async function refreshEstimate() {
   if (running.value) return
   const agent = selectedAgent.value
   try {
-    const body = await estimateAgentRun(props.pid, { agent, params: buildParams(agent) })
+    const estBody = { agent, params: buildParams(agent) }
+    const gp = buildGenerationParams(agent)
+    if (gp) estBody.generation_params = gp
+    const body = await estimateAgentRun(props.pid, estBody)
     estimates[agent] = body.estimated_price || 0
     estimateErrors[agent] = ''
   } catch (e) {
@@ -479,7 +543,8 @@ async function refreshEstimate() {
   }
 }
 watch(
-  [selectedAgent, chapterScope, chNo, fromCh, toCh, toChOpen, volNo],
+  [selectedAgent, chapterScope, chNo, fromCh, toCh, toChOpen, volNo,
+   mvVersions, mvFunction, mvTone, mvPov, mvTarget, mvEmphasis],
   () => {
     clearTimeout(estTimer)
     estTimer = setTimeout(refreshEstimate, 400)
@@ -629,6 +694,19 @@ onBeforeUnmount(() => {
 .stage-desc { max-width: 620px; margin: 6px 0 6px; font-size: 13px; color: var(--ink-soft); }
 .stage-meta { max-width: 680px; margin: 0 0 22px; font-size: 12px; color: var(--muted); line-height: 1.7; }
 .field-aux { margin-top: 8px; }
+/* R39 可控生成面板：紧凑两行，避免挤压原有参数区 */
+.r39-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #e5e6eb);
+  border-radius: 8px;
+}
+.r39-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
 .stage-field { margin-bottom: 18px; }
 .field-label { margin-bottom: 7px; font-size: 12px; color: var(--muted); }
 .field-optional { margin-left: 6px; font-size: 11px; color: #b9bdc9; }

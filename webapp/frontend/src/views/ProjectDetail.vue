@@ -68,7 +68,7 @@
     </div>
 
     <!-- R27 分步确认：只渲染后端状态；确认/推进由 GenerationFlow 自己调接口 -->
-    <GenerationFlow :pid="pid" :has-outline="outlineReady" @changed="refreshAfterGen(true)" @edit="openFlowStage" />
+    <GenerationFlow :pid="pid" :has-outline="outlineReady" :multiversion="!!project?.features?.chapter_multiversion" @changed="refreshAfterGen(true)" @edit="openFlowStage" />
     <!-- R32 固化编排：只读计划条（off 不渲染，shadow 标注只记录不生效） -->
     <SupervisorPlanBar :pid="pid" @plan-state="onPlanState" />
 
@@ -245,7 +245,7 @@
 
         <!-- Agent：生成操作统一入口 -->
         <section v-if="visited.agent" v-show="tab === 'agent'">
-          <AgentPanel :pid="pid" :preset-range="agentPreset" @changed="loadAll" @recharge="rechargeRef?.open()" @started="onAgentStarted" />
+          <AgentPanel :pid="pid" :preset-range="agentPreset" :multiversion="!!project?.features?.chapter_multiversion" @changed="loadAll" @recharge="rechargeRef?.open()" @started="onAgentStarted" />
         </section>
 
         <!-- 工具 -->

@@ -47,6 +47,34 @@ from .outline_generators import (
     assign_volumes, unique_chapter_titles,
 )
 
+def _generation_params_block(params: dict) -> str:
+    """R39 正文可控生成：把作者参数渲染为提示词注入块（仅开关开启且参数非空时调用）。
+
+    只影响表达方式（段落功能/基调/视角/字数/强调），不改变大纲既定剧情与人物设定；
+    参数为空返回空串，保证开关关闭或旧请求的提示词逐字不变。
+    """
+    if not isinstance(params, dict) or not params:
+        return ""
+    lines: list[str] = []
+    if params.get("function"):
+        lines.append(f"- 段落功能：{params['function']}")
+    if params.get("tone"):
+        lines.append(f"- 情绪基调：{params['tone']}")
+    if params.get("pov"):
+        lines.append(f"- 叙事视角：{params['pov']}")
+    target = params.get("target_chars")
+    if isinstance(target, int) and target > 0:
+        lines.append(f"- 目标字数：{target} 字（允许 ±10%，不为凑字重复内容）")
+    emphasis = params.get("emphasis")
+    if isinstance(emphasis, list) and emphasis:
+        lines.append("- 重点强调：")
+        lines.extend(f"  - {str(x).strip()}" for x in emphasis if str(x).strip())
+    if not lines:
+        return ""
+    return ("【本章生成指令（作者可控）】\n" + "\n".join(lines) +
+            "\n（仅约束表达方式与节奏，不得改变大纲既定剧情走向与人物设定）")
+
+
 class ChapterWriter:
     def __init__(
         self,
@@ -718,6 +746,7 @@ class ChapterWriter:
         self, chapter_no: int, plan_title: str, plan_goal: str,
         research: ResearchReport | None, is_final: bool, silent: bool,
         unstable_chapters: Optional[list[int]] = None,
+        generation_params: Optional[dict] = None,
     ) -> tuple[str, str, str, str, str]:
         """生成并清洗正文，返回 (content, summary, system, plan_core_event, plan_moves, scenes)。
 
@@ -754,6 +783,13 @@ class ChapterWriter:
         memory_context, plan_core_event, plan_moves = self._inject_memory_blocks(
             chapter_no, world, memory_context, plan_title, plan_goal,
         )
+
+        # R39 正文可控生成：开关开启且参数非空时才追加指令块；否则 context 逐字不变。
+        if generation_params and getattr(self.cfg, "chapter_multiversion", False):
+            _gp_block = _generation_params_block(generation_params)
+            if _gp_block:
+                memory_context = (memory_context + "\n\n" + _gp_block
+                                  if memory_context else _gp_block)
 
         # REQ-踩坑账本注入对账 · 第 2 步：踩坑注入唯一决策点，一次算好向下游透传
         # （消灭原 top_n/min_count/self_ch 三处取值分叉）。
@@ -878,12 +914,20 @@ class ChapterWriter:
         silent: bool = False,
         is_final: bool = False,
         unstable_chapters: Optional[list[int]] = None,
+        generation_params: Optional[dict] = None,
     ) -> Chapter:
+        # R39：group_id 非空 = 候选版本（多版并行）。候选只入版本库、不顶稿：
+        # 全程 promote=False，且跳过章后账本/后处理门禁，避免污染正式稿状态。
+        _gp = generation_params if isinstance(generation_params, dict) else {}
+        _candidate_group = (str(_gp.get("group_id") or "")
+                            if getattr(self.cfg, "chapter_multiversion", False) else "")
+        _is_candidate = bool(_candidate_group)
         # 档3：已知不一致继续时，过期章号只用于摘要前缀标注 + upstream.unstable 落痕
         (content, summary, system, plan_core_event, plan_moves, scenes,
          prev_refs) = self._write_body(
             chapter_no, plan_title, plan_goal, research, is_final, silent,
             unstable_chapters=unstable_chapters,
+            generation_params=_gp if _gp else None,
         )
 
         # 模块4：ReaderAgent 内置结果自校验（保存前；可开关、异常降级不阻塞）
@@ -942,7 +986,8 @@ class ChapterWriter:
                 # （零 LLM，失败静默不阻塞）
                 try:
                     _mem = self._memory()
-                    if _mem is not None:
+                    # R39：候选版本尚未成为正式稿，不写入经验/高分账本（避免污染）
+                    if _mem is not None and not _is_candidate:
                         _hook = _qc.get("hook_score")
                         _mem.record_taste(chapter_no, int(_qc.get("score", 0) or 0),
                                           _qc.get("issues") or [], hook_score=_hook)
@@ -986,7 +1031,8 @@ class ChapterWriter:
                 logger.exception("增强润色旁路失败（降级跳过，保留原稿）")
         # P0-1 合规红线：最终稿含合规命中 → 该章整体拒绝落盘（除非有健康旧版可保留）。
         compliance_rejected = bool(_qc.get("compliance_rejected")) if isinstance(_qc, dict) else False
-        if not qc_passed:
+        # R39：候选版本本就不顶稿，无需「保留旧版」回退；用自己的稿入库（合规拒绝除外）
+        if not qc_passed and not _is_candidate:
             prev = None
             try:
                 prev = self.store.load_chapter(chapter_no)
@@ -1044,6 +1090,8 @@ class ChapterWriter:
                         promote=False,
                         prev_chapters=prev_refs,
                         unstable=bool(unstable_chapters),
+                        group_id=_candidate_group,
+                        emphasis=_gp.get("emphasis") if _is_candidate else None,
                     )
                 _final = _qc_versions[-1]
                 _final_ch = Chapter(no=chapter_no, title=plan_title,
@@ -1054,9 +1102,12 @@ class ChapterWriter:
                     _final_ch,
                     source="rewrite" if _final.get("auto_revised") else "ai",
                     quality=_final.get("quality") if isinstance(_final.get("quality"), dict) else None,
-                    promote=not kept_previous,
+                    # R39 候选版本永不 promote（不顶稿）；选定由用户显式触发
+                    promote=(not kept_previous) and not _is_candidate,
                     prev_chapters=prev_refs,
                     unstable=bool(unstable_chapters),
+                    group_id=_candidate_group,
+                    emphasis=_gp.get("emphasis") if _is_candidate else None,
                 )
             except Exception:
                 logger.exception("质检版本落库失败: no=%d", chapter_no)
@@ -1065,9 +1116,15 @@ class ChapterWriter:
         if not _qc_versions and not compliance_rejected:
             # 无版本日志（自校验异常跳过等兜底）：保持原行为，直接落盘最终内容
             self.store.save_chapter(chapter, prev_chapters=prev_refs,
-                                    unstable=bool(unstable_chapters))
-        self._write_post_gates(chapter_no, plan_title, content, summary,
-                               plan_moves, plan_core_event, scenes, silent)
+                                    unstable=bool(unstable_chapters),
+                                    promote=not _is_candidate,
+                                    group_id=_candidate_group,
+                                    emphasis=_gp.get("emphasis") if _is_candidate else None)
+        # R39：候选版本不跑章末后处理（Beat 门禁/机制账本/场景落盘/摘要），
+        # 这些副作用只属于正式稿；选定后由既有版本选择链路同步账本。
+        if not _is_candidate:
+            self._write_post_gates(chapter_no, plan_title, content, summary,
+                                   plan_moves, plan_core_event, scenes, silent)
         return chapter
 
     def _write_post_gates(self, chapter_no, plan_title, content, summary,
@@ -1076,6 +1133,14 @@ class ChapterWriter:
 
         与正文/质检解耦：全部为确定性/记录类副作用，失败逐块降级不阻塞。
         """
+        # R39 文风指纹：开关开启时章后增量更新（确定性、零 LLM；失败降级不阻塞）
+        if getattr(self.cfg, "style_fingerprint", False):
+            try:
+                from .style_fingerprint import update_for_chapter
+                update_for_chapter(self.store, chapter_no)
+            except Exception:
+                logger.warning("[StyleFingerprint] 章后指纹更新失败（降级跳过）: ch=%d",
+                               chapter_no, exc_info=True)
         # 三期 F1：Beat 覆盖度门禁（纯确定性、零 LLM）——正文落盘后自检对章计划拍的
         # 覆盖率，分级记录到 beat_gate.json（pass/warn/fail/skip）。检测+记录+提示，不独立
         # 重生成正文（重写统一走 quality.ensure_quality）；mock provider/关闭/无计划拍静默跳过。

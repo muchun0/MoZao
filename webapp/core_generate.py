@@ -20,6 +20,7 @@ import json
 import uuid
 
 from novel_gen.pipeline.guard import AgentGuardError
+from novel_gen.pipeline import archive_index
 from novel_gen.pipeline.reader_ledger import commit_chapter_account
 from novel_gen.pipeline.style_anchor import build_teardown_anchor
 from novel_gen.store.project import ProjectStore
@@ -334,6 +335,8 @@ def _run_generation(store: ProjectStore, handle, start_from: int = 0) -> None:
             # 章后账本统一提交（人物状态/章末状态/揭示跟踪/读者账本）：
             # 与 CLI resume 同源同口径；结算之后独立执行，失败降级不阻断写章与扣费
             pipeline.commit_chapter_ledgers(no, source="web_generation")
+            # R37：章末提交后重建设定档案索引（开关关闭时为空操作，失败不阻塞生成）
+            archive_index.rebuild_after_chapter(store)
             stop, why = _settle_incremental(store)
             if stop:
                 handle.error = why
@@ -429,6 +432,8 @@ def _run_batch(store: ProjectStore, handle, start: int, end: int) -> None:
             # 章后账本统一提交（人物状态/章末状态/揭示跟踪/读者账本）：
             # 与 CLI resume 同源同口径；结算之后独立执行，失败降级不阻断写章与扣费
             pipeline.commit_chapter_ledgers(no, source="web_generation")
+            # R37：章末提交后重建设定档案索引（开关关闭时为空操作，失败不阻塞生成）
+            archive_index.rebuild_after_chapter(store)
             stop, why = _settle_incremental(store)
             if stop:
                 handle.error = why

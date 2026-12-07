@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from novel_gen.store.project import ProjectStore
 from novel_gen.pipeline.reader_ledger import commit_chapter_account
+from novel_gen.pipeline import archive_index
 from novel_gen.pipeline import stale_guard
 from novel_gen.pipeline import handover
 from novel_gen.pipeline import ledger_proposal
@@ -1369,6 +1370,8 @@ def _generate_one_chapter(store, pipeline, outline, research, no: int, total: in
     # 章后账本统一提交（人物状态/章末状态/揭示跟踪/读者账本）：
     # 与 CLI resume 同源同口径；结算之后独立执行，失败降级不阻断写章与扣费
     pipeline.commit_chapter_ledgers(no, source="web_generation")
+    # R37：章末提交后重建设定档案索引（开关关闭时为空操作，失败不阻塞生成）
+    archive_index.rebuild_after_chapter(store)
     _record_chapter_feedback(store, no, results, outputs, entries)
 
     snap_ref = ""
@@ -1439,6 +1442,8 @@ def _exec_loremaster(store: ProjectStore, pipeline, params: dict) -> None:
     if no < 1 or store.load_chapter(no) is None:
         raise HTTPException(status_code=400, detail=f"账本节点缺少章节：{no}")
     pipeline._commit_after_chapter(no, silent=True)
+    # R37：账本节点提交后重建档案索引（开关关闭时为空操作）
+    archive_index.rebuild_after_chapter(store)
 
 
 def _exec_repair(store: ProjectStore, pipeline, params: dict, billing: dict,
@@ -1471,6 +1476,8 @@ def _exec_repair(store: ProjectStore, pipeline, params: dict, billing: dict,
             store, no, prev, mode=billing["mode"], project_id=billing["project_id"])
         _record_chapter_feedback(store, no, results, outputs, entries)
         pipeline.commit_chapter_ledgers(no, source="r32_repair")
+        # R37：修复重写提交后重建档案索引（开关关闭时为空操作）
+        archive_index.rebuild_after_chapter(store)
     # 复检并落 review.json（通过与否交给 Supervisor 决策）
     from novel_gen.pipeline.quality import QualityChecker
     qc = QualityChecker(cfg, pipeline.llm, store, trace=pipeline.trace, guard=pipeline.guard,

@@ -74,7 +74,7 @@
 
     <!-- 主体：左侧栏导航 + 工作区 -->
     <div class="pd-body">
-      <ProjectSideNav v-model="tab" :chapter-count="chapters.length" @update:model-value="navTouched = true" />
+      <ProjectSideNav v-model="tab" :chapter-count="chapters.length" :author-archive="authorArchive" @update:model-value="navTouched = true" />
 
       <main class="pd-main">
         <!-- 章节 -->
@@ -267,6 +267,11 @@
           <ConsistencyPanel :pid="pid" @locate="locateChapter" @open-versions="openVersionsByNo"
             @ask-assistant="askAssistantOnIssue" @changed="loadAll" />
         </section>
+
+        <!-- R37 设定档案：只读投影 + 维护/检索/素材导入/导出（开关 author_archive 控制入口） -->
+        <section v-if="visited.archive" v-show="tab === 'archive'">
+          <ArchivePanel :pid="pid" />
+        </section>
       </main>
     </div>
 
@@ -352,6 +357,7 @@ import AgentPanel from '../components/agent/AgentPanel.vue'
 import ProjectSideNav from '../components/project/ProjectSideNav.vue'
 import PlanGraphPanel from '../components/project/PlanGraphPanel.vue'
 import ConsistencyPanel from '../components/consistency/ConsistencyPanel.vue'
+import ArchivePanel from '../components/archive/ArchivePanel.vue'
 import FactsTimelinePanel from '../components/facts/FactsTimelinePanel.vue'
 import StateGraphPanel from '../components/facts/StateGraphPanel.vue'
 import VersionDialog from '../components/VersionDialog.vue'
@@ -506,6 +512,8 @@ async function toggleLock(kind, key = '', forced) {
   }
 }
 const tab = ref('chapters')
+// R37：设定档案入口随项目开关显示（关闭时入口消失、接口 404）
+const authorArchive = computed(() => !!project.value?.features?.author_archive)
 // 用户是否手动切换过侧栏导航；未手动切换时，loadAll 按数据状态引导默认页（无大纲→大纲页）
 const navTouched = ref(false)
 // 面板懒挂载：首次切到才挂载（保留各面板 onMounted 语义），之后 v-show 保持状态
